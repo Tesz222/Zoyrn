@@ -1,0 +1,370 @@
+import type {
+  ChangeLogDTO,
+  ChangeQueueDTO,
+  ContactDTO,
+  DeskItemDTO,
+  FileNodeDTO,
+  FileRelationDTO,
+  KnowledgeDocDTO,
+  LanHostDTO,
+  LibraryItemDTO,
+  McpAuditDTO,
+  ProjectDTO,
+  QuickNoteDTO,
+  TodoDTO,
+} from '../types/slogan';
+
+export interface SloganInitialData {
+  projects: ProjectDTO[];
+  files: FileNodeDTO[];
+  relations: FileRelationDTO[];
+  changeQueue: ChangeQueueDTO[];
+  changeLogs: ChangeLogDTO[];
+  todos: TodoDTO[];
+  deskItems: DeskItemDTO[];
+  libraryItems: LibraryItemDTO[];
+  knowledgeDocs: KnowledgeDocDTO[];
+  quickNotes: QuickNoteDTO[];
+  contacts: ContactDTO[];
+  mcpConfig: { mode: 'off' | 'read' | 'write'; port: number; token: string };
+  mcpAudits: McpAuditDTO[];
+}
+
+export function isPrivateCidr(cidr: string): { ok: boolean; error?: string } {
+  const m = cidr.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
+  if (!m) return { ok: false, error: 'CIDR 格式无效（示例：192.168.1.0/24）' };
+  const [a, b, c, d, prefix] = m.slice(1).map(Number);
+  if ([a, b, c, d].some((v) => v > 255)) return { ok: false, error: 'IP 段数值不能超过 255' };
+  if (prefix < 22 || prefix > 30) {
+    return { ok: false, error: `前缀 /${prefix} 超出范围：仅允许 /22 ~ /30（最多 1022 台内网主机）` };
+  }
+  const priv = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  if (!priv) return { ok: false, error: '仅允许扫描 RFC 1918 私有内网段，已拦截公网地址' };
+  return { ok: true };
+}
+
+export function createSeedData(): SloganInitialData {
+  return {
+    projects: [
+      {
+        id: 'proj-1',
+        code: 'PRJ-2026-01',
+        name: 'ADC_SignalChain_RevB',
+        description: '高精度采集卡硬件 + FPGA 逻辑 + 信号完整性论文实验',
+        archetype: 'hardware_fpga',
+        domainPacks: ['hardware_fpga', 'research_academic'],
+        bkEnabled: true,
+        bkDir: 'E:/Work/ADC_SignalChain_RevB_bk',
+        bkLargeFileMb: 20,
+        rootCount: 2,
+        pendingChanges: 1,
+        updatedAt: '2026-12-30T10:20:00Z',
+      },
+      {
+        id: 'proj-2',
+        code: 'PRJ-2026-02',
+        name: 'DSP_Denoise_Lab',
+        description: '低信噪比自适应滤波算法仿真与对比实验',
+        archetype: 'software_ai',
+        domainPacks: ['software_ai', 'research_academic'],
+        bkEnabled: true,
+        bkDir: 'E:/Work/DSP_Denoise_Lab_bk',
+        bkLargeFileMb: 20,
+        rootCount: 1,
+        pendingChanges: 0,
+        updatedAt: '2026-12-29T18:05:00Z',
+      },
+    ],
+    files: [
+      {
+        id: 'f-1',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '01_spec/adc_requirements_v2.md',
+        displayAlias: 'ADC 系统指标需求书',
+        isDir: false,
+        lifecycle: 'frozen',
+        role: 'input_spec',
+        size: 18400,
+        frozenTampered: false,
+        hidden: false,
+        versionLabel: 'v2 · 定稿',
+        note: '系统底噪要求 <= -110 dBFS',
+        updatedAt: '2026-12-28T09:00:00Z',
+      },
+      {
+        id: 'f-2',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '02_spice/ldo_ripple_sim.cir',
+        displayAlias: 'LDO 电源纹波 SPICE 仿真',
+        isDir: false,
+        lifecycle: 'living',
+        role: 'sim_exp',
+        size: 4620,
+        frozenTampered: false,
+        hidden: false,
+        note: '重点观察 100kHz~10MHz PSRR',
+        updatedAt: '2026-12-30T10:15:00Z',
+      },
+      {
+        id: 'f-3',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '03_report/power_test_20261230.md',
+        displayAlias: '电源实测报告 (RevB)',
+        isDir: false,
+        lifecycle: 'living',
+        role: 'test_report',
+        size: 12900,
+        frozenTampered: false,
+        hidden: false,
+        note: '含示波器 20MHz 带宽限制实测数据',
+        updatedAt: '2026-12-30T10:20:00Z',
+      },
+      {
+        id: 'f-4',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '03_report/scope_ldo_12mV.png',
+        isDir: false,
+        lifecycle: 'record',
+        role: 'test_report',
+        size: 482000,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-30T09:50:00Z',
+      },
+    ],
+    relations: [
+      {
+        id: 'rel-1',
+        projectId: 'proj-1',
+        sourceRefId: 'f-1',
+        targetRefId: 'f-2',
+        relationType: 'references',
+        label: '依据噪声指标建立仿真',
+      },
+      {
+        id: 'rel-2',
+        projectId: 'proj-1',
+        sourceRefId: 'f-2',
+        targetRefId: 'f-3',
+        relationType: 'verifies',
+        label: '实测验证仿真纹波',
+      },
+      {
+        id: 'rel-3',
+        projectId: 'proj-1',
+        sourceRefId: 'f-4',
+        targetRefId: 'f-3',
+        relationType: 'produces',
+        label: '示波器证据附图',
+      },
+    ],
+    changeQueue: [
+      {
+        id: 'cq-1',
+        projectId: 'proj-1',
+        fileRefId: 'f-3',
+        relPath: '03_report/power_test_20261230.md',
+        diffPreview: '- 3.3V 纹波峰峰值: 18.4 mV\n+ 3.3V 纹波峰峰值: 11.2 mV (增加 22uF MLCC 后达标)\n+ 结论: 满足 ADC 模拟供电指标',
+        sizeBytes: 12900,
+        isLargeBinary: false,
+        status: 'pending',
+        detectedAt: '2026-12-30T10:20:00Z',
+      },
+    ],
+    changeLogs: [
+      {
+        id: 'cl-1',
+        projectId: 'proj-1',
+        fileRefId: 'f-2',
+        relPath: '02_spice/ldo_ripple_sim.cir',
+        summary: '补充输出端 10uF+0.1uF 寄生 ESR 参数，收敛纹波仿真误差',
+        bkCommitHash: 'a7f3c91',
+        source: 'manual',
+        createdAt: '2026-12-29T16:40:00Z',
+      },
+    ],
+    todos: [
+      {
+        id: 't-1',
+        projectId: 'proj-1',
+        fileRefId: 'f-3',
+        fileRelPath: '03_report/power_test_20261230.md',
+        title: '复测满载工况下 LDO 纹波与温升',
+        note: '负载拉至 1.2A 持续 15 分钟记录热成像',
+        done: false,
+        priority: 1,
+        important: true,
+        tags: ['调板', '电源'],
+        dueDate: '2026-12-31',
+      },
+      {
+        id: 't-2',
+        projectId: 'proj-1',
+        parentId: 't-1',
+        title: '对比空载与满载 100kHz 频谱峰值',
+        note: '',
+        done: true,
+        priority: 2,
+        important: false,
+        tags: ['测试'],
+      },
+    ],
+    deskItems: [
+      {
+        id: 'desk-1',
+        absPath: 'E:/Download/tek0014_ldo_ripple.png',
+        name: 'tek0014_ldo_ripple.png',
+        size: 364200,
+        source: 'drop',
+        status: 'new',
+        receivedAt: '2026-12-30T10:12:00Z',
+      },
+    ],
+    libraryItems: [
+      {
+        id: 'lib-1',
+        category: 'component_datasheet',
+        code: 'TPS7A4700',
+        title: '36V 1A 超低噪声 (4uVRMS) LDO 稳压器手册',
+        vendorOrSource: 'Texas Instruments',
+        status: 'recommended',
+        tags: ['LDO', '低噪声', '模拟供电'],
+        note: 'RevB 模拟前端主选型',
+      },
+      {
+        id: 'lib-2',
+        category: 'standard_spec',
+        code: 'IPC-2221B',
+        title: '印制板设计通用标准',
+        vendorOrSource: 'IPC',
+        status: 'active',
+        tags: ['PCB', '爬电距离'],
+        note: '高压与模拟隔离间距依据',
+      },
+      {
+        id: 'lib-3',
+        category: 'research_paper',
+        code: 'IEEE-TIM-2025',
+        title: 'Sub-Microvolt Noise Floor Calibration in Mixed-Signal DAQ Systems',
+        vendorOrSource: 'IEEE Trans. Instrum. Meas.',
+        status: 'active',
+        tags: ['ADC', '噪声标定'],
+        note: '第 4 节参考电源退耦拓扑',
+      },
+    ],
+    knowledgeDocs: [
+      {
+        id: 'doc-1',
+        projectId: 'proj-1',
+        title: 'RevB 上电时序与纹波调测笔记',
+        content:
+          '# RevB 电源调测记录\n\n目标噪声电压：$V_{n,\\mathrm{rms}} = \\sqrt{\\int_{f_1}^{f_2} S_v(f)\\,df}$\n\n```verilog\n// FPGA Power-Good 同步检测\nalways @(posedge clk) begin\n  pg_sync <= {pg_sync[0], pgood_in};\nend\n```\n\n```mermaid\ngraph LR\n  Input12V --> Buck5V --> LDO3V3 --> ADC\n```',
+        snapshots: [
+          {
+            id: 'snap-1',
+            name: '初版记录 v1',
+            content: '# RevB 电源调测记录\n\n初测 18.4 mV。',
+            createdAt: '2026-12-29T14:00:00Z',
+          },
+        ],
+        updatedAt: '2026-12-30T10:18:00Z',
+      },
+    ],
+    quickNotes: [
+      {
+        id: 'qn-1',
+        content: 'R14 临时手焊改为 4.7k 观察软启动时间\n若无过冲则合入 RevC 原理图',
+        color: 'yellow',
+        pinned: true,
+        projectId: 'proj-1',
+        updatedAt: '2026-12-30T09:30:00Z',
+      },
+    ],
+    contacts: [
+      {
+        id: 'c-1',
+        orgName: '实验室硬件组',
+        orgKind: 'internal',
+        name: '林工',
+        role: 'FPGA / 时序验证',
+        phone: '138-0000-2048',
+        email: 'lin@lab.local',
+        lanIp: '192.168.1.24',
+        lanMac: '00:1E:10:8A:2F:11',
+        lanHostname: 'lab-fpga-ws01',
+        lanVendor: 'Huawei',
+      },
+      {
+        id: 'c-2',
+        orgName: 'Texas Instruments',
+        orgKind: 'vendor_fae',
+        name: '陈工',
+        role: '电源线 FAE',
+        phone: '139-0000-3306',
+        email: 'chen.fae@ti.example',
+      },
+    ],
+    mcpConfig: {
+      mode: 'read',
+      port: 37300,
+      token: '7f4a9c2e1b8d30f6a5e192c4d8b031ef',
+    },
+    mcpAudits: [
+      {
+        id: 'aud-1',
+        actor: 'mcp',
+        toolName: 'slogan_add_todo',
+        targetTable: 'todos',
+        targetId: 't-2',
+        summary: '新增子待办：对比空载与满载 100kHz 频谱峰值',
+        status: 'applied',
+        createdAt: '2026-12-30T09:15:00Z',
+      },
+    ],
+  };
+}
+
+/** Simulated / Tauri-bridged IPOP LAN scanner */
+export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanHostDTO[]> {
+  const check = isPrivateCidr(cidr);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+  const hasTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  if (hasTauri) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<LanHostDTO[]>('lan_scan_start', { cidr, ports });
+  }
+  // Deterministic mock scan for browser/Vitest/Playwright verification
+  const prefix = cidr.split('.').slice(0, 3).join('.');
+  return [
+    {
+      ip: `${prefix}.1`,
+      hostname: 'lab-gateway',
+      mac: '00:1E:10:01:02:03',
+      vendor: 'Huawei',
+      openPorts: [80, 443].filter((p) => ports.includes(p)),
+      rttMs: 2,
+    },
+    {
+      ip: `${prefix}.24`,
+      hostname: 'lab-fpga-ws01',
+      mac: '00:1E:10:8A:2F:11',
+      vendor: 'Huawei',
+      openPorts: [22, 445].filter((p) => ports.includes(p)),
+      rttMs: 4,
+    },
+    {
+      ip: `${prefix}.88`,
+      hostname: 'scope-rigol-bench2',
+      mac: 'D8:3A:DD:44:55:66',
+      vendor: 'Raspberry Pi',
+      openPorts: [22, 80, 8080].filter((p) => ports.includes(p)),
+      rttMs: 6,
+    },
+  ];
+}

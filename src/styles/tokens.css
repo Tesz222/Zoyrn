@@ -1,0 +1,82 @@
+/* Slogan Design Tokens — Neumorphism (Default Light) + Matte Flat Dark Fallback */
+
+:root,
+html[data-theme='light'] {
+  /* Core Neumorphism Palette */
+  --color-base: #e0e5ec;
+  --color-shadow-grey: #b8bcc2;
+  --color-highlight: #ffffff;
+  --color-blurple: #6d5dfc;
+  --color-blurple-text: #4334c9;
+  --color-coral: #ff6b6b;
+  --color-coral-text: #b41d2b;
+  --color-mint: #4ecdc4;
+  --color-mint-text: #0b5e57;
+  --color-warn-text: #92400e;
+
+  /* Surfaces (strictly same color in Neumorphism) */
+  --surface-base: #e0e5ec;
+  --surface-raised: #e0e5ec;
+  --border-subtle: transparent;
+
+  /* Text (WCAG 2.1 AA >= 4.5:1 on #e0e5ec) */
+  --text-primary: #3d4451;
+  --text-secondary: #4b5362;
+
+  /* Elevation Shadows (Fixed Top-Left Light Source) */
+  --shadow-raised: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-raised-sm: 5px 5px 10px #b8bcc2, -5px -5px 10px #ffffff;
+  --shadow-hover: 4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff;
+  --shadow-recessed: inset 8px 8px 16px #b8bcc2, inset -8px -8px 16px #ffffff;
+  --shadow-recessed-sm: inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff;
+  --shadow-pressed: inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff;
+  --shadow-input-focus: inset 8px 8px 16px rgba(109, 93, 252, 0.3), inset -8px -8px 16px #ffffff;
+
+  /* Typography */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --text-display: 36px;
+  --text-heading: 28px;
+  --text-subheading: 20px;
+  --text-body-lg: 16px;
+  --text-body: 14px;
+  --text-label: 12px;
+
+  /* Spacing & Radii */
+  --spacing-8: 8px;
+  --spacing-16: 16px;
+  --spacing-24: 24px;
+  --spacing-32: 32px;
+  --radius-cards: 24px;
+  --radius-buttons: 16px;
+  --radius-inputs: 16px;
+  --radius-pills: 999px;
+
+  --focus-ring: #6d5dfc;
+}
+
+/* Dark Mode: Clean Matte-Flat Engineering Theme (Never muddied dark neumorphism) */
+html[data-theme='dark'] {
+  --color-base: #0e1117;
+  --surface-base: #0e1117;
+  --surface-raised: #161b22;
+  --border-subtle: #2d3646;
+  --text-primary: #e6edf3;
+  --text-secondary: #9ba7b4;
+  --color-blurple: #6d5dfc;
+  --color-blurple-text: #a5b4fc;
+  --color-coral: #ff6b6b;
+  --color-coral-text: #fca5a5;
+  --color-mint: #4ecdc4;
+  --color-mint-text: #5eead4;
+  --color-warn-text: #fbbf24;
+
+  --shadow-raised: 0 0 0 1px #2d3646;
+  --shadow-raised-sm: 0 0 0 1px #2d3646;
+  --shadow-hover: 0 0 0 1px #6d5dfc;
+  --shadow-recessed: inset 0 0 0 1px #2d3646;
+  --shadow-recessed-sm: inset 0 0 0 1px #2d3646;
+  --shadow-pressed: inset 0 0 0 1px #6d5dfc;
+  --shadow-input-focus: inset 0 0 0 1.5px #6d5dfc;
+  --focus-ring: #a5b4fc;
+}

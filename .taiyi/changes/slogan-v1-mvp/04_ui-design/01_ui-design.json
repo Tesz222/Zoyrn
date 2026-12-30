@@ -1,0 +1,154 @@
+{
+  "schema_version": "1.0.0",
+  "change_slug": "slogan-v1-mvp",
+  "stage": "ui-design",
+  "status": "approved",
+  "created_at": "2026-12-30T19:04:00+08:00",
+  "approved_at": "2026-12-30T19:04:37+08:00",
+  "visual_direction": {
+    "theme_name": "Neumorphism Engineering Workbench（新拟物派工程工作台）",
+    "default_theme": "light",
+    "principles": [
+      "同色光影材质：页面与所有元素统一以 #e0e5ec 为基底，仅用左上 #ffffff 高光与右下 #b8bcc2 冷灰暗影塑造凸起/凹陷，严禁实色边框与换底色",
+      "按压即翻转：Raised 外阴影（8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff）→ hover 模糊减半至 4px → 按下翻转为 inset 凹陷，过渡 200ms ease-out",
+      "字重克制：全站 Inter（中文回退系统无衬线），字重 <= 600；工程编号/路径/IP/MAC/SHA-256 用等宽 tabular-nums",
+      "饱和色极度克制：Blurple #6d5dfc 仅用于主行动/选中态与图标（正文链接采用加深 #4f3fd9 满足 WCAG AA >= 4.5:1），Coral #ff6b6b 仅用于不可逆警示/删除，Mint #4ecdc4 用于成功与正向状态",
+      "暗色模式兼容规则：严禁在深色背景强做新拟物阴影（无可用光），若用户切换暗色模式则优雅切换为低噪扁平深色工程主题",
+      "状态双编码：文件活性、定稿告警、关系类型绝不只靠颜色，必须「图标 + 短标签 + 语义色」三者并存"
+    ]
+  },
+  "design_tokens": {
+    "typography": {
+      "ui_sans": "'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif",
+      "code_mono": "\"JetBrains Mono\", \"Cascadia Code\", Consolas, \"Courier New\", monospace",
+      "weights": [400, 500, 600],
+      "scale_px": { "label": 12, "body": 14, "body_lg": 16, "subheading": 20, "heading": 28, "display": 36 },
+      "numeric_variant": "tabular-nums"
+    },
+    "spacing_px": [8, 16, 24, 32, 48, 64, 96],
+    "radius_px": { "buttons": 16, "inputs": 16, "cards": 24, "pills": 999 },
+    "elevation_neumorphism": {
+      "raised": "8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff",
+      "recessed": "inset 8px 8px 16px #b8bcc2, inset -8px -8px 16px #ffffff",
+      "hover": "4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff",
+      "pressed": "inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff",
+      "input_focus": "inset 8px 8px 16px rgba(109, 93, 252, 0.30), inset -8px -8px 16px #ffffff"
+    },
+    "colors_light": {
+      "color_base": "#e0e5ec",
+      "color_shadow_grey": "#b8bcc2",
+      "color_highlight": "#ffffff",
+      "text_primary": "#3d4451",
+      "text_secondary": "#5c6473",
+      "color_blurple": "#6d5dfc",
+      "color_blurple_text_aa": "#4f3fd9",
+      "color_coral": "#ff6b6b",
+      "color_coral_text_aa": "#c82333",
+      "color_mint": "#4ecdc4",
+      "color_mint_text_aa": "#0f766e",
+      "state_living": "#4f3fd9",
+      "state_record": "#5c6473",
+      "state_frozen": "#0f766e",
+      "state_warn": "#b45309",
+      "state_danger": "#c82333",
+      "focus_ring": "#6d5dfc"
+    },
+    "colors_dark": {
+      "mode_note": "非新拟物：遵循“不在深色背景做新拟物”准则，暗色切换为低对比扁平深色工程主题",
+      "bg_canvas": "#0E1117",
+      "bg_surface": "#161B22",
+      "bg_subtle": "#1F2631",
+      "border_default": "#2D3646",
+      "border_strong": "#435066",
+      "text_primary": "#E6EDF3",
+      "text_secondary": "#9BA7B4",
+      "accent": "#6d5dfc",
+      "accent_soft": "#1f1d3a",
+      "state_living": "#818cf8",
+      "state_record": "#94A3B8",
+      "state_frozen": "#4ecdc4",
+      "state_warn": "#FBBF24",
+      "state_danger": "#ff6b6b",
+      "focus_ring": "#a5b4fc"
+    }
+  },
+  "navigation_contract": {
+    "sidebar_width_px": { "expanded": 220, "collapsed": 60 },
+    "primary_order_exact": [
+      { "order": 1, "id": "todos", "label": "待办", "route": "/todos", "shortcut": "Alt+1" },
+      { "order": 2, "id": "projects", "label": "项目", "route": "/projects", "shortcut": "Alt+2" },
+      { "order": 3, "id": "mindmap", "label": "导图", "route": "/mindmap", "shortcut": "Alt+3" },
+      { "order": 4, "id": "workbench", "label": "工作台", "route": "/workbench", "shortcut": "Alt+4" },
+      { "order": 5, "id": "knowledge", "label": "知识库", "route": "/knowledge", "shortcut": "Alt+5" },
+      { "order": 6, "id": "library", "label": "资料库", "route": "/library", "shortcut": "Alt+6" },
+      { "order": 7, "id": "contacts", "label": "通讯录", "route": "/contacts", "shortcut": "Alt+7" },
+      { "order": 8, "id": "agent", "label": "智能体", "route": "/agent", "shortcut": "Alt+8" }
+    ],
+    "secondary_entries": [
+      { "id": "desk", "label": "案头收件箱", "route": "/desk", "badge": "unplaced_count" },
+      { "id": "notes", "label": "随手记", "route": "/notes" },
+      { "id": "settings", "label": "设置", "route": "/settings" }
+    ],
+    "global_overlays": [
+      { "id": "global_search", "trigger": "Ctrl+F / Ctrl+K", "role": "dialog", "desc": "全局穿透搜索弹窗（分组命中项目/文件/批注/变更/知识库/资料库/待办/通讯录）" },
+      { "id": "quick_preview", "trigger": "Space", "role": "dialog", "desc": "右侧滑出空格快览抽屉（PDF/MD/高清图缩放/代码RTL/文本Diff）" },
+      { "id": "agent_dock", "trigger": "Ctrl+J / 右下角胶囊按钮", "role": "complementary", "desc": "工作台全局浮动 Agent 控制小窗（上下文胶囊 + 一键总结/建关系/拆待办 + 预览应用）" },
+      { "id": "change_queue_drawer", "trigger": "顶部变更角标", "role": "region", "desc": "活文件待记变更队列抽屉（逐条 Diff + 一句话/Agent 摘要 + 提交至 _bk Git）" },
+      { "id": "shortcut_help", "trigger": "?", "role": "dialog", "desc": "键盘快捷键速查表" }
+    ]
+  },
+  "screens": [
+    {
+      "id": "todos",
+      "layout": "左筛选栏(全部/今日/重要/按项目) + 主列表(支持父子缩进、文件跳转徽标、snooze/ack操作) + 右详情编辑面板",
+      "states": ["loading_skeleton", "empty_cta_new_todo", "error_retry_banner", "populated"]
+    },
+    {
+      "id": "projects",
+      "layout": "顶部编号/形态筛选栏 + 项目卡片/表格切换（显示项目编号、方案A形态标签、挂载根目录数、_bk同步状态、待记变更数、快捷进入导图按钮）",
+      "states": ["loading_skeleton", "empty_cta_create_or_mount", "error_retry_banner", "populated"]
+    },
+    {
+      "id": "mindmap",
+      "layout": "顶部项目切换+布局切换(左右分屏/单侧树)+专注过滤器(活文件/定稿/近7天/上下游链)+Undo/Redo + 主画布(@xyflow/react) + 右侧可收起节点检查器(活性/角色/关系出入边/版本组/批注/变更历史)",
+      "states": ["loading_canvas_overlay", "empty_no_project_mounted", "error_root_unbound_rebind_cta", "populated"]
+    },
+    {
+      "id": "workbench",
+      "layout": "顶部统计指标带(活跃项目/待归位案头/今日待办/待记变更) + 两栏主体(左: 活跃项目与_bk状态 + 近期变更流; 右: 今日待办 + 快捷随手记与案头入口)",
+      "states": ["loading_skeleton", "empty_welcome_guide", "error_retry_banner", "populated"]
+    },
+    {
+      "id": "knowledge",
+      "layout": "左可拖拽文档树(防成环/图标/右键快照) + 中编辑/分屏/阅读三态 Markdown(KaTeX+Mermaid+RTL高亮) + 右版本快照与回滚抽屉",
+      "states": ["loading_skeleton", "empty_cta_new_doc_or_import_obsidian", "error_retry_banner", "populated"]
+    },
+    {
+      "id": "library",
+      "layout": "顶部 5 类分段筛选(芯片手册/标准规范/科研文献/内部规范/工具API) + 状态筛选(active/nrnd/eol) + 主表格 + 右详情/关联项目/空格预览",
+      "states": ["loading_skeleton", "empty_cta_add_item", "error_retry_banner", "populated"]
+    },
+    {
+      "id": "contacts",
+      "layout": "双 Tab 切换：[Tab 1 研发通讯录] 左单位列表 + 中联系人表格 + 右详情与关联项目；[Tab 2 内网检索 (IPOP 模式)] 顶网段选择器(自动探测本机私有子网/手动CIDR) + 端口配置 + 扫描进度条 + 结果表格(IP/主机名/MAC/OUI厂商/开放端口/状态/一键绑定或入库)",
+      "states": ["loading_skeleton", "empty_cta_add_contact", "lan_scanning_progress", "lan_invalid_cidr_error", "populated"]
+    },
+    {
+      "id": "agent",
+      "layout": "上栏：本地 MCP Server 控制卡(运行态/端口/off-read-write三档/Token掩码与轮换/客户端配置一键复制)；中栏：内置 Agent 小窗后端配置(OpenAI/Ollama API + 白名单CLI)；下栏：MCP/Agent 写操作审计日志表(支持单条一键撤销)",
+      "states": ["loading_skeleton", "mcp_stopped_default_off", "error_port_conflict_banner", "populated"]
+    }
+  ],
+  "accessibility_wcag_2_1_aa": {
+    "contrast_min": { "normal_text": 4.5, "large_text_and_ui": 3.0 },
+    "landmarks": ["nav[aria-label='主导航']", "main[id='main-content']", "aside[aria-label='节点属性与辅助面板']", "complementary[aria-label='智能体控制小窗']"],
+    "skip_link": "跳转至主内容区（Tab 首项可见）",
+    "focus_management": [
+      "所有可交互元素必须有 2px 清晰可见 :focus-visible 轮廓",
+      "模态窗与空格快览抽屉启用 Focus Trap，按 Esc 关闭时焦点精确归还触发元素",
+      "导图画布支持方向键/Tab 切换选中节点，Enter 打开检查器，Space 快览，H 隐藏"
+    ],
+    "reduced_motion": "遵循 @media (prefers-reduced-motion: reduce)，禁用非必要缩放/滑入动画",
+    "live_regions": "变更队列计数更新、IPOP 内网扫描进度、MCP 启停状态与 Toast 提示使用 aria-live='polite'，错误告警使用 role='alert'"
+  }
+}

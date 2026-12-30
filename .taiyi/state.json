@@ -1,0 +1,25 @@
+{
+  "engine": "taiyi-local-protocol",
+  "project": "Slogan",
+  "project_root": "E:/Projects_Hermes/03_Personal_Projects/Slogan",
+  "process_files_dir": "E:/Projects_Hermes/03_Personal_Projects/Slogan_Files",
+  "stage_records_dir": "E:/Projects_Hermes/03_Personal_Projects/Slogan_Files/02_stage_records",
+  "naming_convention": "numeric_prefix_layered (01_, 02_, ...)",
+  "active_change": null,
+  "archived_changes": ["slogan-v1-mvp"],
+  "current_stage": "archive",
+  "awaiting_gate_approval": false,
+  "stages": [
+    { "id": 1, "name": "change", "dir": "01_change", "status": "passed", "passed_at": "2026-12-30T18:44:39+08:00", "artifacts": ["01_change/01_CONTEXT.md", "01_change/02_change.json", "01_change/03_CHANGE.md", "01_change/04_harness-checks.json"] },
+    { "id": 2, "name": "requirement", "dir": "02_requirement", "status": "passed", "passed_at": "2026-12-30T18:55:22+08:00", "artifacts": ["02_requirement/01_execution-plan.md", "02_requirement/02_requirement.json", "02_requirement/03_REQUIREMENT.md", "02_requirement/04_harness-checks.json"] },
+    { "id": 3, "name": "design", "dir": "03_design", "status": "passed", "passed_at": "2026-12-30T19:02:11+08:00", "artifacts": ["03_design/01_adr/01_ADR-001_整体分层架构与CargoWorkspace边界.md", "03_design/01_adr/02_ADR-002_跨机相对路径锚定与SQLite数据模型.md", "03_design/01_adr/03_ADR-003_影子Git备份仓_bk与大文件分层防膨胀策略.md", "03_design/01_adr/04_ADR-004_导图渲染引擎与IPOP内网通讯录检索机制.md", "03_design/01_adr/05_ADR-005_双向智能体安全架构_本地MCP与浮动小窗.md", "03_design/02_design.json", "03_design/03_DESIGN.md", "03_design/04_harness-checks.json"] },
+    { "id": 4, "name": "ui-design", "dir": "04_ui-design", "status": "passed", "passed_at": "2026-12-30T19:04:37+08:00", "artifacts": ["04_ui-design/01_ui-design.json", "04_ui-design/02_UI-DESIGN.md", "04_ui-design/03_ui-restyle-tasks.md", "04_ui-design/04_harness-checks.json"] },
+    { "id": 5, "name": "task", "dir": "05_task", "status": "passed", "passed_at": "2026-12-30T19:07:13+08:00", "artifacts": ["05_task/01_tdd-plan.md", "05_task/02_task.json", "05_task/03_TASK.md", "05_task/04_harness-checks.json"] },
+    { "id": 6, "name": "dev", "dir": "06_dev", "status": "passed", "passed_at": "2026-12-30T20:54:09+08:00", "artifacts": ["06_dev/01_dev-complete.json", "06_dev/02_harness-checks.json"] },
+    { "id": 7, "name": "test", "dir": "07_test", "status": "passed", "passed_at": "2026-12-30T20:58:46+08:00", "artifacts": ["07_test/01_test.json", "07_test/02_TEST.md", "07_test/03_architecture-sync.md", "07_test/04_harness-checks.json"] },
+    { "id": 8, "name": "review", "dir": "08_review", "status": "passed", "passed_at": "2026-12-30T22:21:54+08:00", "artifacts": ["08_review/01_health-report.md", "08_review/02_review.json", "08_review/03_REVIEW.md", "08_review/04_harness-checks.json"] },
+    { "id": 9, "name": "integration", "dir": "09_integration", "status": "passed", "passed_at": "2026-12-30T22:23:00+08:00", "artifacts": ["09_integration/01_integration.json", "09_integration/02_CHANGELOG.md", "09_integration/03_audit-report.md", "09_integration/04_harness-checks.json"] },
+    { "id": 10, "name": "archive", "dir": "10_archive", "status": "archived", "archived_at": "2026-12-30T22:24:00+08:00", "artifacts": ["10_archive/01_openspec-sync.json", "10_archive/02_archive-manifest.json", "10_archive/03_evolution-roadmap.md"] }
+  ],
+  "updated_at": "2026-12-30T22:24:00+08:00"
+}

@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0.0",
+  "change_slug": "slogan-v1-mvp",
+  "stage": "task",
+  "status": "proposed",
+  "created_at": "2026-12-30T19:08:00+08:00",
+  "tdd_iron_law": "NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST",
+  "total_tasks": 18,
+  "slices": [
+    { "id": "S1", "name": "底座、SQLite 与跨机相对路径", "tasks": ["T-01", "T-02", "T-03"] },
+    { "id": "S2", "name": "画布数据、版本组、Watcher、_bk 影子 Git 与变更队列", "tasks": ["T-04", "T-05", "T-06", "T-07"] },
+    { "id": "S3", "name": "协同业务域、FTS5 全局搜索与 IPOP 内网检索", "tasks": ["T-08", "T-09", "T-10", "T-11"] },
+    { "id": "S4", "name": "本地 MCP Server 审计撤销与浮动 Agent 适配器", "tasks": ["T-12", "T-13"] },
+    { "id": "S5", "name": "Tauri 薄壳、新拟物主壳、交互导图与空格快览", "tasks": ["T-14", "T-15", "T-16"] },
+    { "id": "S6", "name": "全业务视图、IPOP UI、浮动 Agent 小窗与 E2E/A11y", "tasks": ["T-17", "T-18"] }
+  ],
+  "tasks": [
+    { "id": "T-01", "slice": "S1", "title": "Cargo Workspace 与 Vite/React/TS/Vitest/Playwright 脚手架", "deps": [], "reqs": ["NFR-07"], "verify_cmd": "cargo test --workspace && pnpm test -- --run" },
+    { "id": "T-02", "slice": "S1", "title": "SQLite 30表+FTS5、VACUUM热备与 paths.rs 防穿越锚定", "deps": ["T-01"], "reqs": ["FR-04", "FR-23", "NFR-05"], "verify_cmd": "cargo test -p slogan-core paths db" },
+    { "id": "T-03", "slice": "S1", "title": "项目 CRUD、方案 A 形态模板、多目录挂载与跨机重指", "deps": ["T-02"], "reqs": ["FR-03", "FR-04", "NFR-02"], "verify_cmd": "cargo test -p slogan-core projects" },
+    { "id": "T-04", "slice": "S2", "title": "文件活性/角色、虚拟多维引用、5类关系边与画布4表", "deps": ["T-03"], "reqs": ["FR-06", "FR-07", "FR-08"], "verify_cmd": "cargo test -p slogan-core files mindmap" },
+    { "id": "T-05", "slice": "S2", "title": "自动版本成组、定稿标定篡改告警与别名/物理改名分离", "deps": ["T-04"], "reqs": ["FR-09", "FR-10"], "verify_cmd": "cargo test -p slogan-core versions" },
+    { "id": "T-06", "slice": "S2", "title": "工程忽略规则、5000文件高速扫描与 File Watcher 防抖", "deps": ["T-04"], "reqs": ["FR-11", "NFR-02", "NFR-03"], "verify_cmd": "cargo test -p slogan-core watcher" },
+    { "id": "T-07", "slice": "S2", "title": "<项目名>_bk 影子 Git 分层防膨胀引擎与活文件变更队列", "deps": ["T-06"], "reqs": ["FR-12", "FR-13", "NFR-04"], "verify_cmd": "cargo test -p slogan-core shadow_git" },
+    { "id": "T-08", "slice": "S3", "title": "案头收件箱（引用/移动双模式）与通用工程参考资料库", "deps": ["T-03"], "reqs": ["FR-14", "FR-15"], "verify_cmd": "cargo test -p slogan-core desk library" },
+    { "id": "T-09", "slice": "S3", "title": "防成环树状知识库、快照回滚、Obsidian 导入与7色随手记", "deps": ["T-02"], "reqs": ["FR-16", "FR-18"], "verify_cmd": "cargo test -p slogan-core knowledge quick_notes" },
+    { "id": "T-10", "slice": "S3", "title": "文件绑定待办、父子拆解与 FTS5 全局穿透搜索(<200ms)", "deps": ["T-04", "T-08", "T-09"], "reqs": ["FR-09", "FR-20", "NFR-03"], "verify_cmd": "cargo test -p slogan-core todos search" },
+    { "id": "T-11", "slice": "S3", "title": "研发通讯录与参照 IPOP 的私有网段内网主机检索器", "deps": ["T-03"], "reqs": ["FR-25", "NFR-05"], "verify_cmd": "cargo test -p slogan-core contacts lan_scan" },
+    { "id": "T-12", "slice": "S4", "title": "127.0.0.1 HTTP MCP Server（三档权限/Bearer/写审计撤销）", "deps": ["T-10", "T-11"], "reqs": ["FR-21", "NFR-05"], "verify_cmd": "cargo test -p slogan-core mcp" },
+    { "id": "T-13", "slice": "S4", "title": "Agent 小窗上下文装配器与安全双后端(API/Ollama+白名单CLI)", "deps": ["T-07", "T-12"], "reqs": ["FR-22", "NFR-01", "NFR-05"], "verify_cmd": "cargo test -p slogan-core agent_dock" },
+    { "id": "T-14", "slice": "S5", "title": "Tauri 2 IPC 薄壳、ipc.ts Bridge、新拟物 Design Tokens 与8大导航外壳", "deps": ["T-12", "T-13"], "reqs": ["FR-01", "FR-24", "RS-01", "RS-02", "RS-03", "RS-05"], "verify_cmd": "pnpm test -- --run && cargo check --workspace" },
+    { "id": "T-15", "slice": "S5", "title": "交互式导图画布（@xyflow/react + 左右分屏/树布局 + 专注过滤 + Undo栈）", "deps": ["T-14"], "reqs": ["FR-05", "FR-06", "FR-07", "FR-08", "RS-04", "RS-05"], "verify_cmd": "pnpm test -- --run mindmap" },
+    { "id": "T-16", "slice": "S5", "title": "空格快览抽屉、全局穿透搜索(Ctrl+F)与活文件待记变更队列抽屉", "deps": ["T-15"], "reqs": ["FR-09", "FR-13", "FR-19", "RS-06"], "verify_cmd": "pnpm test -- --run preview search change" },
+    { "id": "T-17", "slice": "S6", "title": "待办/项目/工作台/知识库(KaTeX+Mermaid+RTL)/资料库/案头/随手记/通讯录(IPOP)/设置页", "deps": ["T-14"], "reqs": ["FR-02", "FR-03", "FR-14", "FR-15", "FR-16", "FR-17", "FR-18", "FR-20", "FR-25"], "verify_cmd": "pnpm test -- --run" },
+    { "id": "T-18", "slice": "S6", "title": "智能体页、右下角浮动 Agent 小窗(Ctrl+J)与 Playwright E2E + axe-core 无障碍回归", "deps": ["T-16", "T-17"], "reqs": ["FR-21", "FR-22", "FR-24", "NFR-06", "RS-06"], "verify_cmd": "npx playwright test" }
+  ],
+  "coverage_check": {
+    "fr_covered": "25/25 (100%)",
+    "nfr_covered": "7/7 (100%)",
+    "restyle_covered": "6/6 (100%)"
+  }
+}

@@ -1,0 +1,12 @@
+# 03_evolution-roadmap.md — Slogan 架构演进蓝图（V2 / V3 衔接指南）
+
+> 供下一轮立项（如 `slogan-v2-pro`）直接作为 Stage ① `01_CONTEXT.md` 的输入基线。
+
+## V2（P1 核心增强候选变更：`slogan-v2-pro`）
+1. **桌面原生全量接通**：在 `src-tauri/` 补全 Tauri 2 Rust IPC 绑定与系统原生目录选择器、后台 `notify` 实时事件推送与 Windows/Linux 桌面安装包（NSIS / AppImage）。
+2. **多视图与组合基线**：导图支持表格/时间线/看板多视图切换；支持并行活跃多变体（Active Variants）、组合基线快照与轻量现场状态贴纸。
+3. **工程深度工具**：CSV 波形快速绘图、两版 BOM 智能 Diff、门禁评审与 ECO 台账、交付打包与自动化预检（查草稿/EOL/废止规范/补发提醒）、自动周报导出。
+4. **开放同步与 CLI**：用户自接 WebDAV 与外部 Git Remote（直接复用现有 `<项目名>_bk` 标准 Git 仓）、`slogan-cli` 伴生命令行、KaTeX 升级至 `>=0.18.2`（清理 `DEP-08-1`）与 Vite `manualChunks` 拆包优化（清理 `PERF-08-1`）。
+
+## V3（P2 专业扩展候选变更：`slogan-v3-lab`）
+- Gerber / PCB 图层与 3D（STEP/STL）轻量预览、VCD 仿真波形查看、非 Git 二进制副本回滚、基于规则/Agent 的案头自动归位建议、仪器/样机工位台账。
