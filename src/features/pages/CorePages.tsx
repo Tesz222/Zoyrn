@@ -127,7 +127,7 @@ export const ProjectsPage: React.FC = () => {
             setName('');
             setDesc('');
           }}
-          style={{ display: 'grid', gridTemplateColumns: '160px 1fr 220px auto', gap: 12 }}
+          className="responsive-form-grid"
         >
           <RecessedInput aria-label="项目编号" placeholder="编号 PRJ-003" value={code} onChange={(e) => setCode(e.target.value)} />
           <RecessedInput aria-label="项目名称" placeholder="项目名称（自动生成 _bk 备份）" value={name} onChange={(e) => setName(e.target.value)} />
@@ -149,7 +149,7 @@ export const ProjectsPage: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 }}>
         {projects.map((p) => (
           <SoftCard key={p.id} clickable style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <span className="neu-pill font-mono-tech" style={{ color: 'var(--color-blurple-text)' }}>
                 {p.code}
               </span>
@@ -203,7 +203,7 @@ export const WorkbenchPage: React.FC = () => {
         </RaisedButton>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 24 }}>
+      <div className="responsive-stats-grid">
         <SoftCard clickable onClick={() => setRoute('projects')} style={{ cursor: 'pointer' }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>活跃项目</div>
           <div className="tabular-nums" style={{ fontSize: 28, fontWeight: 600, marginTop: 6 }}>{projects.length}</div>
@@ -253,7 +253,7 @@ export const DeskPage: React.FC = () => {
         </p>
       </SoftCard>
       {deskItems.map((d) => (
-        <SoftCard key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <SoftCard key={d.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 600 }}>{d.name}</div>
             <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -291,7 +291,7 @@ export const QuickNotesPage: React.FC = () => {
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <select aria-label="便签颜色" className="neu-select" style={{ width: 160 }} value={color} onChange={(e) => setColor(e.target.value as QuickNoteDTO['color'])}>
             <option value="yellow">黄色</option>
             <option value="blue">蓝色</option>
@@ -317,7 +317,7 @@ export const QuickNotesPage: React.FC = () => {
         {quickNotes.map((n) => (
           <SoftCard key={n.id} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ whiteSpace: 'pre-wrap', flex: 1 }}>{n.content}</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <span className="neu-pill">{n.color}</span>
               <RaisedButton onClick={() => convertQuickNoteToTodo(n.id)}>转为待办</RaisedButton>
             </div>
@@ -334,7 +334,7 @@ export const SettingsPage: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
       <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>系统设置</h1>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <div style={{ fontWeight: 500 }}>外观主题</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>

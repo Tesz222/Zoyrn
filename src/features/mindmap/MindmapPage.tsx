@@ -107,7 +107,7 @@ export const MindmapPage: React.FC = () => {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, height: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: '100%' }}>
       {/* Mindmap Toolbar */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
         <select
@@ -183,15 +183,9 @@ export const MindmapPage: React.FC = () => {
       </div>
 
       {/* Main Split: Neumorphic Mindmap Canvas + Inspector */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 24, flex: 1, minHeight: 420 }}>
+      <div className="mindmap-workspace-grid">
         <SoftCard
-          style={{
-            position: 'relative',
-            overflow: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 20,
-          }}
+          className="mindmap-canvas-card"
           aria-label="工程导图画布"
           data-testid="mindmap-canvas"
         >
@@ -211,15 +205,7 @@ export const MindmapPage: React.FC = () => {
           </div>
 
           {/* Mindmap Branch Visualization */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: mindmapLayout === 'split-lr' ? '1fr auto 1fr' : 'auto 1fr',
-              gap: 24,
-              alignItems: 'center',
-              padding: '12px 4px',
-            }}
-          >
+          <div className={mindmapLayout === 'split-lr' ? 'mindmap-branches-split' : 'mindmap-branches-right'}>
             {mindmapLayout === 'split-lr' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 {positioned
@@ -316,7 +302,7 @@ export const MindmapPage: React.FC = () => {
                 const src = projectFiles.find((f) => f.id === r.sourceRefId);
                 const tgt = projectFiles.find((f) => f.id === r.targetRefId);
                 return (
-                  <span key={r.id} className="neu-pill" style={{ gap: 6 }}>
+                  <span key={r.id} className="neu-pill" style={{ gap: 6, whiteSpace: 'normal', flexWrap: 'wrap' }}>
                     <Link2 size={12} aria-hidden="true" />
                     <span>{src?.displayAlias || src?.relPath}</span>
                     <span style={{ color: 'var(--color-blurple-text)' }}>[{RELATION_LABELS[r.relationType]}]</span>

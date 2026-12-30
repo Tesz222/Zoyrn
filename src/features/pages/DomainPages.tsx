@@ -41,8 +41,8 @@ export const KnowledgePage: React.FC = () => {
   const html = useMemo(() => (doc ? renderOfflineMarkdown(doc.content) : ''), [doc]);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr 260px', gap: 24, height: '100%' }}>
-      <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="knowledge-grid">
+      <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>知识库文档树</h2>
         {knowledgeDocs.map((d) => (
           <RaisedButton
@@ -155,7 +155,7 @@ export const LibraryPage: React.FC = () => {
             setCode('');
             setTitle('');
           }}
-          style={{ display: 'grid', gridTemplateColumns: '180px 1fr auto', gap: 12 }}
+          className="responsive-form-grid"
         >
           <RecessedInput aria-label="资料编号或料号" placeholder="MPN / 标准号 / DOI" value={code} onChange={(e) => setCode(e.target.value)} />
           <RecessedInput aria-label="资料标题" placeholder="输入手册、标准或文献名称..." value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -246,7 +246,7 @@ export const ContactsPage: React.FC = () => {
                 setOrgName('');
                 setRole('');
               }}
-              style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 12 }}
+              className="responsive-form-grid"
             >
               <RecessedInput aria-label="联系人姓名" placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} />
               <RecessedInput aria-label="所属单位" placeholder="单位（如 PCB厂 / TI / 实验室）" value={orgName} onChange={(e) => setOrgName(e.target.value)} />
@@ -311,23 +311,17 @@ export const ContactsPage: React.FC = () => {
                 <div
                   key={h.ip}
                   data-testid={`lan-host-${h.ip}`}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '140px 160px 160px 120px 1fr auto',
-                    gap: 10,
-                    alignItems: 'center',
-                    padding: '10px 14px',
-                    borderRadius: 16,
-                    boxShadow: 'var(--shadow-recessed-sm)',
-                  }}
+                  className="lan-host-row"
                 >
-                  <span className="font-mono-tech" style={{ fontWeight: 600 }}>{h.ip}</span>
-                  <span className="font-mono-tech" style={{ fontSize: 12 }}>{h.hostname || '—'}</span>
-                  <span className="font-mono-tech" style={{ fontSize: 12 }}>{h.mac || '跨网段/未知'}</span>
-                  <span style={{ fontSize: 12 }}>{h.vendor || '未知厂商'}</span>
-                  <span className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    端口: {h.openPorts.join(', ') || 'ARP在线'}
-                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', alignItems: 'center', flex: 1, minWidth: 220 }}>
+                    <span className="font-mono-tech" style={{ fontWeight: 600 }}>{h.ip}</span>
+                    <span className="font-mono-tech" style={{ fontSize: 12 }}>{h.hostname || '—'}</span>
+                    <span className="font-mono-tech" style={{ fontSize: 12 }}>{h.mac || '跨网段/未知'}</span>
+                    <span style={{ fontSize: 12 }}>{h.vendor || '未知厂商'}</span>
+                    <span className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      端口: {h.openPorts.join(', ') || 'ARP在线'}
+                    </span>
+                  </div>
                   <RaisedButton onClick={() => bindLanHostToContact(h)}>录入通讯录</RaisedButton>
                 </div>
               ))

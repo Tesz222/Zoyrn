@@ -63,9 +63,9 @@ export const Sidebar: React.FC = () => {
         >
           S
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: 16, lineHeight: 1.2 }}>Slogan</div>
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>工程画布与变更大脑</div>
+          <div style={{ fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>工程画布与变更大脑</div>
         </div>
       </div>
 

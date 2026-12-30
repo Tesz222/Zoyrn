@@ -84,10 +84,12 @@ select {
   border: none;
   border-radius: var(--radius-buttons);
   box-shadow: var(--shadow-raised-sm);
-  padding: 10px 18px;
+  padding: 10px 16px;
   font-size: var(--text-body);
   font-weight: 500;
   color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: box-shadow 200ms ease-out;
 }
@@ -146,6 +148,7 @@ select {
   font-size: var(--text-label);
   font-weight: 500;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .neu-toggle-track {
@@ -175,10 +178,10 @@ select {
   background: var(--color-blurple);
 }
 
-/* App Shell */
+/* App Shell & Responsive Grids (Handles Windows 125%-150% DPI cleanly) */
 .app-shell {
   display: grid;
-  grid-template-columns: 236px 1fr;
+  grid-template-columns: 224px minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
   background: var(--surface-base);
@@ -186,8 +189,8 @@ select {
 .app-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px 16px;
+  gap: 14px;
+  padding: 18px 14px;
   background: var(--surface-base);
   overflow-y: auto;
 }
@@ -196,20 +199,22 @@ select {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 16px 24px 24px 8px;
-  gap: 16px;
+  padding: 16px 20px 16px 8px;
+  gap: 14px;
 }
 .app-topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   flex: none;
 }
 .app-content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 8px 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 18px 96px 14px;
 }
 
 .nav-item-btn {
@@ -217,6 +222,96 @@ select {
   justify-content: flex-start;
   padding: 10px 14px;
   font-weight: 500;
+}
+
+.responsive-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: center;
+}
+
+.responsive-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 20px;
+}
+
+.mindmap-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 24px;
+  flex: 1;
+  min-height: 460px;
+  align-items: start;
+}
+
+.mindmap-canvas-card {
+  position: relative;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  min-height: 460px;
+}
+
+.mindmap-branches-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  padding: 12px 4px;
+}
+
+.mindmap-branches-right {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  padding: 12px 4px;
+}
+
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 240px;
+  gap: 20px;
+  min-height: 520px;
+}
+
+.lan-host-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-radius: 16px;
+  box-shadow: var(--shadow-recessed-sm);
+}
+
+@media (max-width: 1180px) {
+  .mindmap-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
+  .mindmap-canvas-card {
+    overflow: visible;
+    min-height: 360px;
+  }
+  .knowledge-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .app-shell {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+  .mindmap-branches-split,
+  .mindmap-branches-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
