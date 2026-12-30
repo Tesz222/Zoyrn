@@ -1,29 +1,246 @@
-import React, { useMemo, useState } from 'react';
-import { Eye, GitBranch, Link2, RotateCcw, RotateCw, EyeOff } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  Controls,
+  Handle,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Connection,
+  type Node,
+  type NodeProps,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  HardDrive,
+  Lock,
+  Maximize2,
+  Pencil,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+} from 'lucide-react';
 import { useSloganStore, type FocusFilterMode } from '../../stores/useSloganStore';
-import { computeMindmapLayout } from './layout';
+import {
+  buildMindmapGraph,
+  RELATION_LABELS,
+  ROLE_LABELS,
+  type FileLeafNodeData,
+  type FolderBranchNodeData,
+  type ProjectRootNodeData,
+} from './layout';
 import { LifecycleBadge, RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
+import { isTauriRuntime } from '../../lib/ipc';
 import type { FileLifecycle, FileRole, RelationType } from '../../types/slogan';
 
-const RELATION_LABELS: Record<RelationType, string> = {
-  references: '依据/参考',
-  produces: '产出/生成',
-  verifies: '验证/测试',
-  supersedes: '演进/替代',
-  resolves: '整改/问题',
+const FILE_TEMPLATES: Record<string, { label: string; ext: string; body: string }> = {
+  blank: { label: '空白文件', ext: '', body: '' },
+  markdown: {
+    label: 'Markdown 规格/实验笔记',
+    ext: '.md',
+    body: '# 工程记录\n\n## 目标指标\n- \n\n## 验证结论\n- \n',
+  },
+  verilog: {
+    label: 'Verilog RTL 模块',
+    ext: '.v',
+    body: 'module top_unit (\n  input  wire clk,\n  input  wire rst_n\n);\n\nendmodule\n',
+  },
+  spice: {
+    label: 'SPICE 仿真网表',
+    ext: '.cir',
+    body: '* Slogan SPICE Simulation\n.tran 1u 10m\n.end\n',
+  },
 };
 
-const ROLE_LABELS: Record<FileRole, string> = {
-  input_spec: '输入/规格',
-  reference: '参考/资料',
-  design_code: '设计/源码',
-  sim_exp: '仿真/实验',
-  test_report: '测试/报告',
-  change_issue: '变更/问题',
-  deliverable: '交付/归档',
+/* ---------- Custom Neumorphic Mindmap Nodes ---------- */
+
+const ProjectRootNode: React.FC<NodeProps> = ({ data }) => {
+  const d = data as ProjectRootNodeData;
+  return (
+    <div
+      className={`mindmap-flow-node${d.isDropTarget ? ' drop-target' : ''}`}
+      style={{
+        width: 224,
+        textAlign: 'center',
+        padding: '16px 18px',
+      }}
+      data-testid="mindmap-root-node"
+    >
+      <Handle id="left-out" type="source" position={Position.Left} className="mindmap-flow-handle" />
+      <Handle id="right-out" type="source" position={Position.Right} className="mindmap-flow-handle" />
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+        <GitBranch size={16} style={{ color: 'var(--color-blurple-text)' }} aria-hidden="true" />
+        <span className="font-mono-tech" style={{ fontSize: 11, color: 'var(--color-blurple-text)', fontWeight: 600 }}>
+          {d.project.code}
+        </span>
+      </div>
+      <div style={{ fontWeight: 600, fontSize: 15, wordBreak: 'break-word' }}>{d.project.name}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 4 }}>
+        {d.dirCount} 目录 · {d.fileCount} 文件
+      </div>
+      {d.isDropTarget && (
+        <div
+          className="neu-pill"
+          style={{ marginTop: 8, color: 'var(--color-blurple-text)', justifyContent: 'center' }}
+        >
+          松开以移至项目根目录
+        </div>
+      )}
+    </div>
+  );
 };
 
-export const MindmapPage: React.FC = () => {
+const FolderBranchNode: React.FC<NodeProps> = ({ data }) => {
+  const d = data as FolderBranchNodeData;
+  const toggleCollapseNode = useSloganStore((s) => s.toggleCollapseNode);
+
+  return (
+    <div
+      className={`mindmap-flow-node${d.selected ? ' selected' : ''}${d.isDropTarget ? ' drop-target' : ''}`}
+      style={{
+        width: 228,
+        padding: '11px 14px',
+      }}
+      data-testid={d.fileNode ? `mindmap-dir-${d.fileNode.id}` : `mindmap-branch-${d.branchKey}`}
+    >
+      <Handle id="left-in" type="target" position={Position.Left} className="mindmap-flow-handle" />
+      <Handle id="right-in" type="target" position={Position.Right} className="mindmap-flow-handle" />
+      <Handle id="left-out" type="source" position={Position.Left} className="mindmap-flow-handle" />
+      <Handle id="right-out" type="source" position={Position.Right} className="mindmap-flow-handle" />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {d.collapsed ? (
+          <Folder size={16} style={{ color: 'var(--color-blurple-text)', flexShrink: 0 }} aria-hidden="true" />
+        ) : (
+          <FolderOpen size={16} style={{ color: 'var(--color-blurple-text)', flexShrink: 0 }} aria-hidden="true" />
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {d.label}
+          </div>
+          <div className="font-mono-tech" style={{ fontSize: 11, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {d.subLabel}
+          </div>
+        </div>
+        {d.hasFrozenChild && (
+          <span role="img" title="包含定稿基线文件" aria-label="包含定稿基线">
+            <Lock size={12} style={{ color: 'var(--color-mint-text)' }} aria-hidden="true" />
+          </span>
+        )}
+        <button
+          type="button"
+          className="neu-btn"
+          aria-label={d.collapsed ? `展开分支 ${d.label}` : `折叠分支 ${d.label}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleCollapseNode(d.branchKey);
+          }}
+          style={{ padding: '4px 7px', borderRadius: 10, fontSize: 11 }}
+        >
+          {d.collapsed ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+          <span className="tabular-nums">{d.childCount}</span>
+        </button>
+      </div>
+      {d.isDropTarget && (
+        <div
+          className="neu-pill"
+          style={{ marginTop: 8, color: 'var(--color-blurple-text)', width: '100%', justifyContent: 'center' }}
+        >
+          松开以移入 {d.relPath}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FileLeafNode: React.FC<NodeProps> = ({ data }) => {
+  const d = data as FileLeafNodeData;
+  const f = d.file;
+  const fileName = f.relPath.split('/').pop() || f.relPath;
+
+  return (
+    <div
+      className={`mindmap-flow-node${d.selected ? ' selected' : ''}`}
+      style={{
+        width: 244,
+        opacity: d.dimmed ? 0.32 : 1,
+        padding: '11px 14px',
+      }}
+      data-testid={`mindmap-node-${f.id}`}
+    >
+      <Handle id="left-in" type="target" position={Position.Left} className="mindmap-flow-handle" />
+      <Handle id="right-in" type="target" position={Position.Right} className="mindmap-flow-handle" />
+      <Handle
+        id="left-rel"
+        type="source"
+        position={Position.Left}
+        className="mindmap-flow-handle"
+        style={{ top: '76%' }}
+      />
+      <Handle
+        id="right-rel"
+        type="source"
+        position={Position.Right}
+        className="mindmap-flow-handle"
+        style={{ top: '76%' }}
+      />
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <strong
+          style={{
+            fontWeight: 600,
+            fontSize: 13,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          title={f.displayAlias || fileName}
+        >
+          {f.displayAlias || fileName}
+        </strong>
+        <LifecycleBadge lifecycle={f.lifecycle} tampered={f.frozenTampered} />
+      </div>
+      <div
+        className="font-mono-tech"
+        style={{
+          fontSize: 11,
+          color: 'var(--text-secondary)',
+          marginTop: 4,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+        title={f.relPath}
+      >
+        {f.relPath}
+      </div>
+    </div>
+  );
+};
+
+const NODE_TYPES = {
+  projectRoot: ProjectRootNode,
+  folderBranch: FolderBranchNode,
+  fileLeaf: FileLeafNode,
+};
+
+/* ---------- Inner Mindmap Workspace (has useReactFlow context) ---------- */
+
+const MindmapWorkspaceInner: React.FC = () => {
   const {
     projects,
     selectedProjectId,
@@ -31,43 +248,87 @@ export const MindmapPage: React.FC = () => {
     relations,
     selectedFileId,
     mindmapLayout,
+    mindmapGroupBy,
+    fsSyncEnabled,
+    collapsedNodeIds,
     focusFilter,
     undoStack,
     redoStack,
     selectProject,
     selectFile,
     setMindmapLayout,
+    setMindmapGroupBy,
+    setFsSyncEnabled,
     setFocusFilter,
+    fsCreateDir,
+    fsCreateFile,
+    fsRenameOrMove,
+    fsDeleteToTrash,
     updateFileMeta,
     addRelation,
     undoMindmap,
     redoMindmap,
     setPreviewFileId,
+    showToast,
   } = useSloganStore();
+
+  const { fitView } = useReactFlow();
 
   const [relTarget, setRelTarget] = useState('');
   const [relType, setRelType] = useState<RelationType>('references');
   const [relLabel, setRelLabel] = useState('');
+
+  // Filesystem control UI state
+  const [createMode, setCreateMode] = useState<'dir' | 'file' | null>(null);
+  const [createParentPath, setCreateParentPath] = useState('');
+  const [createName, setCreateName] = useState('');
+  const [createTemplate, setCreateTemplate] = useState<keyof typeof FILE_TEMPLATES>('markdown');
+  const [renameBaseName, setRenameBaseName] = useState('');
+  const [moveTargetDir, setMoveTargetDir] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [fsError, setFsError] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
   const project = projects.find((p) => p.id === selectedProjectId) ?? projects[0];
   const projectFiles = useMemo(
     () => files.filter((f) => f.projectId === project?.id),
     [files, project?.id]
   );
+  const projectDirs = useMemo(
+    () => projectFiles.filter((f) => f.isDir && !f.hidden).sort((a, b) => a.relPath.localeCompare(b.relPath)),
+    [projectFiles]
+  );
   const projectRelations = useMemo(
     () => relations.filter((r) => r.projectId === project?.id),
     [relations, project?.id]
   );
 
+  const selectedNode = projectFiles.find((f) => f.id === selectedFileId) ?? null;
+
+  useEffect(() => {
+    if (!selectedNode) {
+      setRenameBaseName('');
+      setMoveTargetDir('');
+      setConfirmDelete(false);
+      return;
+    }
+    const parts = selectedNode.relPath.split('/');
+    setRenameBaseName(parts[parts.length - 1] ?? '');
+    setMoveTargetDir(parts.length > 1 ? parts.slice(0, -1).join('/') : '');
+    setConfirmDelete(false);
+    setFsError(null);
+  }, [selectedNode?.id, selectedNode?.relPath]);
+
   // Focus filter computation
   const matchedIds = useMemo(() => {
-    if (focusFilter === 'all') return new Set(projectFiles.map((f) => f.id));
+    const nonDirFiles = projectFiles.filter((f) => !f.isDir);
+    if (focusFilter === 'all') return new Set(nonDirFiles.map((f) => f.id));
     if (focusFilter === 'living' || focusFilter === 'frozen') {
-      return new Set(projectFiles.filter((f) => f.lifecycle === focusFilter).map((f) => f.id));
+      return new Set(nonDirFiles.filter((f) => f.lifecycle === focusFilter).map((f) => f.id));
     }
     if (focusFilter === 'recent_7d') {
       const cutoff = Date.now() - 7 * 86400 * 1000;
-      return new Set(projectFiles.filter((f) => Date.parse(f.updatedAt) >= cutoff).map((f) => f.id));
+      return new Set(nonDirFiles.filter((f) => Date.parse(f.updatedAt) >= cutoff).map((f) => f.id));
     }
     if (focusFilter === 'chain' && selectedFileId) {
       const set = new Set<string>([selectedFileId]);
@@ -87,15 +348,246 @@ export const MindmapPage: React.FC = () => {
       }
       return set;
     }
-    return new Set(projectFiles.map((f) => f.id));
+    return new Set(nonDirFiles.map((f) => f.id));
   }, [focusFilter, projectFiles, projectRelations, selectedFileId]);
 
-  const positioned = useMemo(
-    () => (project ? computeMindmapLayout(project.id, projectFiles, mindmapLayout) : []),
-    [project, projectFiles, mindmapLayout]
+  const { nodes: computedNodes, edges: computedEdges } = useMemo(() => {
+    if (!project) return { nodes: [], edges: [] };
+    return buildMindmapGraph({
+      project,
+      files: projectFiles,
+      relations: projectRelations,
+      layoutMode: mindmapLayout,
+      groupBy: mindmapGroupBy,
+      collapsedNodeIds,
+      matchedIds,
+      selectedFileId,
+      fsSyncEnabled,
+      dropTargetId,
+    });
+  }, [
+    project,
+    projectFiles,
+    projectRelations,
+    mindmapLayout,
+    mindmapGroupBy,
+    collapsedNodeIds,
+    matchedIds,
+    selectedFileId,
+    fsSyncEnabled,
+    dropTargetId,
+  ]);
+
+  // Local nodes state so dragging is silky smooth while keeping auto-layout synced
+  const [flowNodes, setFlowNodes] = useState<Node[]>(computedNodes);
+  useEffect(() => {
+    setFlowNodes(computedNodes);
+  }, [computedNodes]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        fitView({ padding: 0.16, duration: 240 });
+      } catch {
+        /* ignore in JSDOM */
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [project?.id, mindmapLayout, mindmapGroupBy, collapsedNodeIds.length, projectFiles.length, fitView]);
+
+  const findOverlappingDropTarget = useCallback(
+    (dragged: Node): Node | null => {
+      if (!fsSyncEnabled || mindmapGroupBy !== 'directory') return null;
+      const cx = dragged.position.x + 115;
+      const cy = dragged.position.y + 38;
+      for (const candidate of computedNodes) {
+        if (candidate.id === dragged.id) continue;
+        const isRoot = candidate.type === 'projectRoot';
+        const isRealDir =
+          candidate.type === 'folderBranch' && !(candidate.data as FolderBranchNodeData).isRoleBranch;
+        if (!isRoot && !isRealDir) continue;
+        const left = candidate.position.x - 12;
+        const right = candidate.position.x + 240;
+        const top = candidate.position.y - 12;
+        const bottom = candidate.position.y + 92;
+        if (cx >= left && cx <= right && cy >= top && cy <= bottom) {
+          return candidate;
+        }
+      }
+      return null;
+    },
+    [computedNodes, fsSyncEnabled, mindmapGroupBy]
   );
 
-  const selectedFile = projectFiles.find((f) => f.id === selectedFileId) ?? null;
+  const handleNodeDrag = useCallback(
+    (_evt: unknown, dragged: Node) => {
+      setFlowNodes((prev) => prev.map((n) => (n.id === dragged.id ? { ...n, position: dragged.position } : n)));
+      const hit = findOverlappingDropTarget(dragged);
+      setDropTargetId(hit ? hit.id : null);
+    },
+    [findOverlappingDropTarget]
+  );
+
+  const handleNodeDragStop = useCallback(
+    async (_evt: unknown, dragged: Node) => {
+      const hit = findOverlappingDropTarget(dragged);
+      setDropTargetId(null);
+
+      if (!hit) {
+        // Snap cleanly back to mindmap tree coordinates
+        setFlowNodes(computedNodes);
+        return;
+      }
+
+      let sourceFileId: string | null = null;
+      let sourceRelPath: string | null = null;
+      if (dragged.type === 'fileLeaf') {
+        const f = (dragged.data as FileLeafNodeData).file;
+        sourceFileId = f.id;
+        sourceRelPath = f.relPath;
+      } else if (dragged.type === 'folderBranch') {
+        const f = (dragged.data as FolderBranchNodeData).fileNode;
+        if (f) {
+          sourceFileId = f.id;
+          sourceRelPath = f.relPath;
+        }
+      }
+      if (!sourceFileId || !sourceRelPath) {
+        setFlowNodes(computedNodes);
+        return;
+      }
+
+      const baseName = sourceRelPath.split('/').pop() || sourceRelPath;
+      const destDir =
+        hit.type === 'projectRoot' ? '' : (hit.data as FolderBranchNodeData).relPath;
+      const newRelPath = destDir ? `${destDir}/${baseName}` : baseName;
+
+      const res = await fsRenameOrMove(sourceFileId, newRelPath, false);
+      if (!res.ok) {
+        setFsError(res.error ?? '移动失败');
+        showToast(res.error ?? '移动失败');
+        setFlowNodes(computedNodes);
+      } else {
+        setFsError(null);
+      }
+    },
+    [computedNodes, findOverlappingDropTarget, fsRenameOrMove, showToast]
+  );
+
+  const handleConnect = useCallback(
+    (conn: Connection) => {
+      if (!conn.source || !conn.target) return;
+      if (!conn.source.startsWith('file:') || !conn.target.startsWith('file:')) return;
+      const srcId = conn.source.slice(5);
+      const tgtId = conn.target.slice(5);
+      if (srcId === tgtId) return;
+      addRelation(srcId, tgtId, 'references', '画布拖线关联');
+      showToast('已通过画布拖线建立语义关系边');
+    },
+    [addRelation, showToast]
+  );
+
+  const handleNodeClick = useCallback(
+    (_evt: React.MouseEvent, node: Node) => {
+      if (node.type === 'fileLeaf') {
+        const f = (node.data as FileLeafNodeData).file;
+        selectFile(f.id);
+      } else if (node.type === 'folderBranch') {
+        const d = node.data as FolderBranchNodeData;
+        if (d.fileNode) selectFile(d.fileNode.id);
+      }
+    },
+    [selectFile]
+  );
+
+  const handleNodeDoubleClick = useCallback(
+    (_evt: React.MouseEvent, node: Node) => {
+      if (node.type === 'fileLeaf') {
+        const f = (node.data as FileLeafNodeData).file;
+        setPreviewFileId(f.id);
+      }
+    },
+    [setPreviewFileId]
+  );
+
+  const openCreateBar = (mode: 'dir' | 'file') => {
+    setFsError(null);
+    const defaultParent = selectedNode
+      ? selectedNode.isDir
+        ? selectedNode.relPath
+        : selectedNode.relPath.includes('/')
+        ? selectedNode.relPath.slice(0, selectedNode.relPath.lastIndexOf('/'))
+        : ''
+      : '';
+    setCreateParentPath(defaultParent);
+    setCreateName('');
+    setCreateMode(mode);
+  };
+
+  const handleSubmitCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createMode) return;
+    setFsError(null);
+    if (createMode === 'dir') {
+      const res = await fsCreateDir(createParentPath, createName);
+      if (!res.ok) {
+        setFsError(res.error ?? '新建文件夹失败');
+      } else {
+        setCreateMode(null);
+        setCreateName('');
+      }
+    } else {
+      const tpl = FILE_TEMPLATES[createTemplate];
+      const finalName =
+        createName.trim() && !createName.includes('.') && tpl.ext
+          ? `${createName.trim()}${tpl.ext}`
+          : createName.trim();
+      const res = await fsCreateFile(createParentPath, finalName, tpl.body);
+      if (!res.ok) {
+        setFsError(res.error ?? '新建文件失败');
+      } else {
+        setCreateMode(null);
+        setCreateName('');
+      }
+    }
+  };
+
+  const handleRenameSubmit = async () => {
+    if (!selectedNode) return;
+    setFsError(null);
+    const cleanBase = renameBaseName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanBase) {
+      setFsError('物理名称不能为空');
+      return;
+    }
+    const parent = selectedNode.relPath.includes('/')
+      ? selectedNode.relPath.slice(0, selectedNode.relPath.lastIndexOf('/'))
+      : '';
+    const newRel = parent ? `${parent}/${cleanBase}` : cleanBase;
+    const res = await fsRenameOrMove(selectedNode.id, newRel, false);
+    if (!res.ok) setFsError(res.error ?? '物理重命名失败');
+  };
+
+  const handleMoveSubmit = async () => {
+    if (!selectedNode) return;
+    setFsError(null);
+    const baseName = selectedNode.relPath.split('/').pop() || selectedNode.relPath;
+    const newRel = moveTargetDir ? `${moveTargetDir}/${baseName}` : baseName;
+    const res = await fsRenameOrMove(selectedNode.id, newRel, false);
+    if (!res.ok) setFsError(res.error ?? '移动失败');
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedNode) return;
+    setFsError(null);
+    const res = await fsDeleteToTrash(selectedNode.id, false);
+    if (!res.ok) {
+      setFsError(res.error ?? '删除失败');
+      setConfirmDelete(false);
+    } else {
+      setConfirmDelete(false);
+    }
+  };
 
   if (!project) {
     return (
@@ -106,14 +598,16 @@ export const MindmapPage: React.FC = () => {
     );
   }
 
+  const runtimeLabel = isTauriRuntime() ? '桌面直连本地磁盘' : '浏览器沙箱预览（桌面端自动直连硬盘）';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minHeight: '100%' }}>
-      {/* Mindmap Toolbar */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minHeight: '100%' }}>
+      {/* Mindmap Toolbar Row 1: Project, Topology, Grouping, FS Control */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
         <select
           aria-label="选择导图项目"
           className="neu-select"
-          style={{ width: 240 }}
+          style={{ width: 228 }}
           value={project.id}
           onChange={(e) => selectProject(e.target.value)}
         >
@@ -124,45 +618,79 @@ export const MindmapPage: React.FC = () => {
           ))}
         </select>
 
-        <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="布局模式">
+        <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="思维导图拓扑">
           <RaisedButton
             active={mindmapLayout === 'split-lr'}
             onClick={() => setMindmapLayout('split-lr')}
             data-testid="layout-split-lr"
           >
-            左右分屏
+            左右导图
           </RaisedButton>
           <RaisedButton
             active={mindmapLayout === 'right-tree'}
             onClick={() => setMindmapLayout('right-tree')}
             data-testid="layout-right-tree"
           >
-            单侧树状
+            右侧树状
           </RaisedButton>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="group" aria-label="专注过滤器">
-          {(
-            [
-              ['all', '全部'],
-              ['living', '仅活文件'],
-              ['frozen', '仅定稿'],
-              ['recent_7d', '近7天变更'],
-              ['chain', '上下游关系链'],
-            ] as [FocusFilterMode, string][]
-          ).map(([m, label]) => (
-            <RaisedButton
-              key={m}
-              active={focusFilter === m}
-              onClick={() => setFocusFilter(m)}
-              data-testid={`focus-filter-${m}`}
-            >
-              {label}
-            </RaisedButton>
-          ))}
+        <div style={{ display: 'flex', gap: 8 }} role="group" aria-label="分支维度">
+          <RaisedButton
+            active={mindmapGroupBy === 'directory'}
+            onClick={() => setMindmapGroupBy('directory')}
+            data-testid="group-by-directory"
+          >
+            按目录树
+          </RaisedButton>
+          <RaisedButton
+            active={mindmapGroupBy === 'role'}
+            onClick={() => setMindmapGroupBy('role')}
+            data-testid="group-by-role"
+          >
+            按工程角色
+          </RaisedButton>
         </div>
 
+        <RaisedButton
+          active={fsSyncEnabled}
+          onClick={() => setFsSyncEnabled(!fsSyncEnabled)}
+          data-testid="fs-sync-toggle"
+          title="控制是否允许在导图上直接新建、移动、重命名和移入回收站"
+        >
+          <HardDrive size={15} aria-hidden="true" />
+          <span>{fsSyncEnabled ? '物理控制：开' : '只读保护：开'}</span>
+        </RaisedButton>
+
+        {fsSyncEnabled && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <RaisedButton
+              variant="primary"
+              onClick={() => openCreateBar('dir')}
+              data-testid="btn-new-folder"
+            >
+              <FolderPlus size={15} aria-hidden="true" />
+              <span>新建文件夹</span>
+            </RaisedButton>
+            <RaisedButton
+              variant="primary"
+              onClick={() => openCreateBar('file')}
+              data-testid="btn-new-file"
+            >
+              <FilePlus2 size={15} aria-hidden="true" />
+              <span>新建文件</span>
+            </RaisedButton>
+          </div>
+        )}
+
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          <RaisedButton
+            aria-label="居中适配思维导图"
+            onClick={() => fitView({ padding: 0.16, duration: 240 })}
+            data-testid="mindmap-fit-view"
+          >
+            <Maximize2 size={15} aria-hidden="true" />
+          </RaisedButton>
           <RaisedButton
             aria-label="撤销画布操作"
             disabled={undoStack.length === 0}
@@ -182,263 +710,406 @@ export const MindmapPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Split: Neumorphic Mindmap Canvas + Inspector */}
+      {/* Toolbar Row 2: Focus Filter Pills */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} role="group" aria-label="专注过滤器">
+        {(
+          [
+            ['all', '全部'],
+            ['living', '仅活文件'],
+            ['frozen', '仅定稿'],
+            ['recent_7d', '近7天变更'],
+            ['chain', '上下游关系链'],
+          ] as [FocusFilterMode, string][]
+        ).map(([m, label]) => (
+          <RaisedButton
+            key={m}
+            active={focusFilter === m}
+            onClick={() => setFocusFilter(m)}
+            data-testid={`focus-filter-${m}`}
+            style={{ padding: '7px 14px', fontSize: 13 }}
+          >
+            {label}
+          </RaisedButton>
+        ))}
+        <span className="neu-pill" style={{ marginLeft: 'auto', color: 'var(--text-secondary)' }}>
+          {runtimeLabel}
+        </span>
+      </div>
+
+      {/* Inline Create Folder / File Bar */}
+      {createMode && (
+        <SoftCard style={{ padding: 18 }} data-testid="fs-create-bar">
+          <form onSubmit={handleSubmitCreate} className="responsive-form-grid">
+            <select
+              aria-label="选择父目录"
+              className="neu-select"
+              value={createParentPath}
+              onChange={(e) => setCreateParentPath(e.target.value)}
+            >
+              <option value="">（项目根目录）</option>
+              {projectDirs.map((d) => (
+                <option key={d.id} value={d.relPath}>
+                  {d.relPath}/
+                </option>
+              ))}
+            </select>
+            <RecessedInput
+              data-testid="fs-create-name-input"
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              placeholder={createMode === 'dir' ? '输入文件夹名，如 04_firmware' : '输入文件名，如 top_adc.v'}
+              autoFocus
+            />
+            {createMode === 'file' && (
+              <select
+                aria-label="文件模板"
+                className="neu-select"
+                value={createTemplate}
+                onChange={(e) => setCreateTemplate(e.target.value as keyof typeof FILE_TEMPLATES)}
+              >
+                {Object.entries(FILE_TEMPLATES).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    模板：{v.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <RaisedButton type="submit" variant="primary" data-testid="fs-create-submit-btn">
+                {createMode === 'dir' ? '确认新建文件夹' : '确认新建文件'}
+              </RaisedButton>
+              <RaisedButton type="button" onClick={() => setCreateMode(null)}>
+                取消
+              </RaisedButton>
+            </div>
+          </form>
+        </SoftCard>
+      )}
+
+      {fsError && (
+        <div
+          role="alert"
+          data-testid="fs-error-banner"
+          className="neu-card"
+          style={{
+            padding: '12px 18px',
+            color: 'var(--color-coral-text)',
+            fontWeight: 500,
+          }}
+        >
+          {fsError}
+        </div>
+      )}
+
+      {/* Main Split: Real Interactive @xyflow/react Mindmap Canvas + Inspector */}
       <div className="mindmap-workspace-grid">
         <SoftCard
           className="mindmap-canvas-card"
+          style={{ padding: 18 }}
           aria-label="工程导图画布"
           data-testid="mindmap-canvas"
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <span className="neu-pill font-mono-tech" style={{ color: 'var(--color-blurple-text)' }}>
-                {project.code}
+              <span className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                影子备份：{project.bkDir} · 提示：拖拽文件/文件夹节点到目标目录可直接移动，拖拽底部锚点可连语义关系边，双击文件快览
               </span>
-              <h2 style={{ margin: '8px 0 2px', fontSize: 20, fontWeight: 600 }}>{project.name}</h2>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }} className="font-mono-tech">
-                影子备份：{project.bkDir} · 布局：{mindmapLayout === 'split-lr' ? '左右分屏' : '单侧树状'}
-              </div>
             </div>
             <span className="neu-pill tabular-nums">
-              {projectFiles.filter((f) => !f.hidden).length} 节点 · {projectRelations.length} 关系边
+              {projectDirs.length} 目录 · {projectFiles.filter((f) => !f.hidden && !f.isDir).length} 文件 · {projectRelations.length} 关系边
             </span>
           </div>
 
-          {/* Mindmap Branch Visualization */}
-          <div className={mindmapLayout === 'split-lr' ? 'mindmap-branches-split' : 'mindmap-branches-right'}>
-            {mindmapLayout === 'split-lr' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                {positioned
-                  .filter((p) => p.side === 'left')
-                  .map((pos) => {
-                    const f = projectFiles.find((x) => x.id === pos.id);
-                    if (!f) return null;
-                    const dimmed = !matchedIds.has(f.id);
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        data-testid={`mindmap-node-${f.id}`}
-                        onClick={() => selectFile(f.id)}
-                        className="neu-card clickable"
-                        style={{
-                          textAlign: 'left',
-                          padding: 16,
-                          opacity: dimmed ? 0.35 : 1,
-                          boxShadow:
-                            selectedFileId === f.id ? 'var(--shadow-pressed)' : 'var(--shadow-raised-sm)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                          <strong style={{ fontWeight: 600 }}>{f.displayAlias || f.relPath}</strong>
-                          <LifecycleBadge lifecycle={f.lifecycle} tampered={f.frozenTampered} />
-                        </div>
-                        <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                          {f.relPath}
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
-            )}
-
-            <div
-              className="neu-card"
-              style={{
-                padding: '20px 24px',
-                textAlign: 'center',
-                minWidth: 180,
-              }}
+          <div className="mindmap-flow-stage">
+            <ReactFlow
+              nodes={flowNodes}
+              edges={computedEdges}
+              nodeTypes={NODE_TYPES}
+              connectionMode={ConnectionMode.Loose}
+              onNodeClick={handleNodeClick}
+              onNodeDoubleClick={handleNodeDoubleClick}
+              onNodeDrag={handleNodeDrag}
+              onNodeDragStop={handleNodeDragStop}
+              onConnect={handleConnect}
+              fitView
+              fitViewOptions={{ padding: 0.16 }}
+              minZoom={0.3}
+              maxZoom={1.8}
+              proOptions={{ hideAttribution: true }}
             >
-              <GitBranch size={20} style={{ color: 'var(--color-blurple)' }} aria-hidden="true" />
-              <div style={{ fontWeight: 600, marginTop: 6 }}>{project.name}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{project.archetype}</div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              {positioned
-                .filter((p) => p.side === 'right')
-                .map((pos) => {
-                  const f = projectFiles.find((x) => x.id === pos.id);
-                  if (!f) return null;
-                  const dimmed = !matchedIds.has(f.id);
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      data-testid={`mindmap-node-${f.id}`}
-                      onClick={() => selectFile(f.id)}
-                      className="neu-card clickable"
-                      style={{
-                        textAlign: 'left',
-                        padding: 16,
-                        opacity: dimmed ? 0.35 : 1,
-                        boxShadow:
-                          selectedFileId === f.id ? 'var(--shadow-pressed)' : 'var(--shadow-raised-sm)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                        <strong style={{ fontWeight: 600 }}>{f.displayAlias || f.relPath}</strong>
-                        <LifecycleBadge lifecycle={f.lifecycle} tampered={f.frozenTampered} />
-                      </div>
-                      <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                        {f.relPath}
-                      </div>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
-
-          {/* Relations Summary Strip */}
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 8 }}>
-              语义关系边（点击节点可在右侧增删）
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-              {projectRelations.map((r) => {
-                const src = projectFiles.find((f) => f.id === r.sourceRefId);
-                const tgt = projectFiles.find((f) => f.id === r.targetRefId);
-                return (
-                  <span key={r.id} className="neu-pill" style={{ gap: 6, whiteSpace: 'normal', flexWrap: 'wrap' }}>
-                    <Link2 size={12} aria-hidden="true" />
-                    <span>{src?.displayAlias || src?.relPath}</span>
-                    <span style={{ color: 'var(--color-blurple-text)' }}>[{RELATION_LABELS[r.relationType]}]</span>
-                    <span>{tgt?.displayAlias || tgt?.relPath}</span>
-                  </span>
-                );
-              })}
-            </div>
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="#b8bcc2" />
+              <Controls showInteractive={false} />
+              <MiniMap
+                ariaLabel="导图缩略导航"
+                pannable
+                zoomable
+                nodeColor={(n) =>
+                  n.type === 'projectRoot'
+                    ? '#6d5dfc'
+                    : n.type === 'folderBranch'
+                    ? '#8a95a8'
+                    : '#b8bcc2'
+                }
+              />
+            </ReactFlow>
           </div>
         </SoftCard>
 
-        {/* Right Node Inspector */}
-        <aside aria-label="节点属性与辅助面板">
+        {/* Right Node Inspector (Supports BOTH Folders & Files + Direct FS Ops) */}
+        <aside aria-label="节点属性与文件控制面板">
           <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>节点检查器</h3>
-            {!selectedFile ? (
-              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>点击左侧画布中的任意文件节点查看属性与关系。</p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>节点检查器</h3>
+              {selectedNode && (
+                <span className="neu-pill" style={{ color: 'var(--color-blurple-text)' }}>
+                  {selectedNode.isDir ? '文件夹' : '文件'}
+                </span>
+              )}
+            </div>
+
+            {!selectedNode ? (
+              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
+                点击左侧思维导图中的任意文件夹或文件节点，查看属性并执行文件操作。
+              </p>
             ) : (
               <>
                 <div>
-                  <div style={{ fontWeight: 600 }}>{selectedFile.displayAlias || selectedFile.relPath}</div>
-                  <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                    {selectedFile.relPath}
+                  <div style={{ fontWeight: 600 }}>{selectedNode.displayAlias || selectedNode.relPath}</div>
+                  <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+                    {selectedNode.relPath}
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <RaisedButton
-                    variant="primary"
-                    onClick={() => setPreviewFileId(selectedFile.id)}
-                    data-testid="btn-open-preview"
-                  >
-                    <Eye size={15} aria-hidden="true" />
-                    <span>空格快览</span>
-                  </RaisedButton>
-                  <RaisedButton
-                    onClick={() => updateFileMeta(selectedFile.id, { hidden: true })}
-                    data-testid="btn-hide-node"
-                  >
-                    <EyeOff size={15} aria-hidden="true" />
-                    <span>隐藏 (H)</span>
-                  </RaisedButton>
+                {!selectedNode.isDir && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <RaisedButton
+                      variant="primary"
+                      onClick={() => setPreviewFileId(selectedNode.id)}
+                      data-testid="btn-open-preview"
+                    >
+                      <Eye size={15} aria-hidden="true" />
+                      <span>空格快览</span>
+                    </RaisedButton>
+                    <RaisedButton
+                      onClick={() => updateFileMeta(selectedNode.id, { hidden: true })}
+                      data-testid="btn-hide-node"
+                    >
+                      <EyeOff size={15} aria-hidden="true" />
+                      <span>仅导图隐藏</span>
+                    </RaisedButton>
+                  </div>
+                )}
+
+                {/* Direct Filesystem Operations Section */}
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 16,
+                    boxShadow: 'var(--shadow-recessed-sm)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-blurple-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <HardDrive size={13} aria-hidden="true" />
+                    <span>文件系统操作{fsSyncEnabled ? '' : '（只读锁定中）'}</span>
+                  </div>
+
+                  {/* Physical Rename */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      物理重命名（直接修改磁盘名称）
+                      <RecessedInput
+                        style={{ marginTop: 4 }}
+                        disabled={!fsSyncEnabled}
+                        data-testid="fs-rename-input"
+                        value={renameBaseName}
+                        onChange={(e) => setRenameBaseName(e.target.value)}
+                      />
+                    </label>
+                    <RaisedButton
+                      disabled={!fsSyncEnabled}
+                      onClick={handleRenameSubmit}
+                      data-testid="fs-rename-submit-btn"
+                      style={{ padding: '8px 12px', fontSize: 13 }}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                      <span>应用物理改名</span>
+                    </RaisedButton>
+                  </div>
+
+                  {/* Physical Move */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      移动至目标目录（也可在画布直接拖拽）
+                      <select
+                        className="neu-select"
+                        style={{ marginTop: 4 }}
+                        disabled={!fsSyncEnabled}
+                        data-testid="fs-move-target-select"
+                        value={moveTargetDir}
+                        onChange={(e) => setMoveTargetDir(e.target.value)}
+                      >
+                        <option value="">（项目根目录）</option>
+                        {projectDirs
+                          .filter(
+                            (d) =>
+                              d.id !== selectedNode.id &&
+                              !d.relPath.startsWith(`${selectedNode.relPath}/`)
+                          )
+                          .map((d) => (
+                            <option key={d.id} value={d.relPath}>
+                              {d.relPath}/
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <RaisedButton
+                      disabled={!fsSyncEnabled}
+                      onClick={handleMoveSubmit}
+                      data-testid="fs-move-submit-btn"
+                      style={{ padding: '8px 12px', fontSize: 13 }}
+                    >
+                      <FolderInput size={14} aria-hidden="true" />
+                      <span>执行目录移动</span>
+                    </RaisedButton>
+                  </div>
+
+                  {/* Safe Delete to Trash */}
+                  {!confirmDelete ? (
+                    <RaisedButton
+                      variant="danger"
+                      disabled={!fsSyncEnabled}
+                      onClick={() => setConfirmDelete(true)}
+                      data-testid="fs-delete-btn"
+                      style={{ padding: '8px 12px', fontSize: 13 }}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>移入系统回收站</span>
+                    </RaisedButton>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: 12, color: 'var(--color-coral-text)', fontWeight: 500 }}>
+                        确认将「{selectedNode.relPath}」移入系统回收站？
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <RaisedButton
+                          variant="danger"
+                          onClick={handleDeleteConfirm}
+                          data-testid="fs-delete-confirm-btn"
+                          style={{ flex: 1, padding: '8px 10px', fontSize: 13 }}
+                        >
+                          确认移入回收站
+                        </RaisedButton>
+                        <RaisedButton
+                          onClick={() => setConfirmDelete(false)}
+                          style={{ padding: '8px 10px', fontSize: 13 }}
+                        >
+                          取消
+                        </RaisedButton>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
+                {/* Alias & Metadata */}
                 <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  文件活性
-                  <select
-                    className="neu-select"
-                    style={{ marginTop: 6 }}
-                    value={selectedFile.lifecycle}
-                    onChange={(e) =>
-                      updateFileMeta(selectedFile.id, { lifecycle: e.target.value as FileLifecycle })
-                    }
-                  >
-                    <option value="living">活文件（持续更新 · 进入变更队列）</option>
-                    <option value="record">静态记录（一次性档案）</option>
-                    <option value="frozen">定稿基线（篡改告警）</option>
-                  </select>
-                </label>
-
-                <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  工程角色
-                  <select
-                    className="neu-select"
-                    style={{ marginTop: 6 }}
-                    value={selectedFile.role}
-                    onChange={(e) => updateFileMeta(selectedFile.id, { role: e.target.value as FileRole })}
-                  >
-                    {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  画布显示别名（不改物理文件名）
+                  画布显示别名（仅改画布显示，不动磁盘名）
                   <RecessedInput
                     style={{ marginTop: 6 }}
-                    value={selectedFile.displayAlias ?? ''}
-                    onChange={(e) => updateFileMeta(selectedFile.id, { displayAlias: e.target.value })}
+                    value={selectedNode.displayAlias ?? ''}
+                    onChange={(e) => updateFileMeta(selectedNode.id, { displayAlias: e.target.value })}
                     placeholder="输入显示别名..."
                   />
                 </label>
 
-                <div style={{ paddingTop: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                    新增语义关系边
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <select
-                      aria-label="关系类型"
-                      className="neu-select"
-                      value={relType}
-                      onChange={(e) => setRelType(e.target.value as RelationType)}
-                    >
-                      {Object.entries(RELATION_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="目标文件"
-                      className="neu-select"
-                      value={relTarget}
-                      onChange={(e) => setRelTarget(e.target.value)}
-                    >
-                      <option value="">选择目标文件...</option>
-                      {projectFiles
-                        .filter((f) => f.id !== selectedFile.id)
-                        .map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.displayAlias || f.relPath}
+                {!selectedNode.isDir && (
+                  <>
+                    <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      文件活性
+                      <select
+                        className="neu-select"
+                        style={{ marginTop: 6 }}
+                        value={selectedNode.lifecycle}
+                        onChange={(e) =>
+                          updateFileMeta(selectedNode.id, { lifecycle: e.target.value as FileLifecycle })
+                        }
+                      >
+                        <option value="living">活文件（持续更新 · 进入变更队列）</option>
+                        <option value="record">静态记录（一次性档案）</option>
+                        <option value="frozen">定稿基线（防移动/删除锁定）</option>
+                      </select>
+                    </label>
+
+                    <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      工程角色
+                      <select
+                        className="neu-select"
+                        style={{ marginTop: 6 }}
+                        value={selectedNode.role}
+                        onChange={(e) => updateFileMeta(selectedNode.id, { role: e.target.value as FileRole })}
+                      >
+                        {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
                           </option>
                         ))}
-                    </select>
-                    <RecessedInput
-                      value={relLabel}
-                      onChange={(e) => setRelLabel(e.target.value)}
-                      placeholder="关系说明（如：依据此仿真结果）"
-                    />
-                    <RaisedButton
-                      variant="primary"
-                      disabled={!relTarget}
-                      onClick={() => {
-                        if (!relTarget) return;
-                        addRelation(selectedFile.id, relTarget, relType, relLabel);
-                        setRelLabel('');
-                      }}
-                    >
-                      添加关系连线
-                    </RaisedButton>
-                  </div>
-                </div>
+                      </select>
+                    </label>
+
+                    <div style={{ paddingTop: 4 }}>
+                      <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                        新增语义关系边
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <select
+                          aria-label="关系类型"
+                          className="neu-select"
+                          value={relType}
+                          onChange={(e) => setRelType(e.target.value as RelationType)}
+                        >
+                          {Object.entries(RELATION_LABELS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="目标文件"
+                          className="neu-select"
+                          value={relTarget}
+                          onChange={(e) => setRelTarget(e.target.value)}
+                        >
+                          <option value="">选择目标文件...</option>
+                          {projectFiles
+                            .filter((f) => !f.isDir && f.id !== selectedNode.id)
+                            .map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.displayAlias || f.relPath}
+                              </option>
+                            ))}
+                        </select>
+                        <RecessedInput
+                          value={relLabel}
+                          onChange={(e) => setRelLabel(e.target.value)}
+                          placeholder="关系说明（如：依据此仿真结果）"
+                        />
+                        <RaisedButton
+                          variant="primary"
+                          disabled={!relTarget}
+                          onClick={() => {
+                            if (!relTarget) return;
+                            addRelation(selectedNode.id, relTarget, relType, relLabel);
+                            setRelLabel('');
+                          }}
+                        >
+                          添加关系连线
+                        </RaisedButton>
+                      </div>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </SoftCard>
@@ -447,3 +1118,9 @@ export const MindmapPage: React.FC = () => {
     </div>
   );
 };
+
+export const MindmapPage: React.FC = () => (
+  <ReactFlowProvider>
+    <MindmapWorkspaceInner />
+  </ReactFlowProvider>
+);

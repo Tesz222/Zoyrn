@@ -6,6 +6,7 @@ pub mod db;
 pub mod desk;
 pub mod error;
 pub mod files;
+pub mod fs_ops;
 pub mod knowledge;
 pub mod lan_scan;
 pub mod library;

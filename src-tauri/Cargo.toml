@@ -1,0 +1,20 @@
+[package]
+name = "slogan-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Slogan Tauri 2 desktop shell bridging slogan-core Rust engine and React UI."
+
+[lib]
+name = "slogan_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "~2.2.0", features = [] }
+
+[dependencies]
+slogan-core = { path = "../crates/slogan-core" }
+tauri = { version = "~2.5.1", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true

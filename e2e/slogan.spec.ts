@@ -12,10 +12,13 @@ test.describe('Slogan V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     const cleaned = texts.map((t) => t.replace(/Alt\+\d+/, '').trim());
     expect(cleaned).toEqual(['待办', '项目', '导图', '工作台', '知识库', '资料库', '通讯录', '智能体']);
 
-    // 2. Navigate to 导图 (Mindmap), switch layout & focus filter, open quick preview
+    // 2. Navigate to 导图 (Mindmap), verify real ReactFlow canvas, layout, group-by, FS controls & preview
     await page.getByTestId('nav-mindmap').click();
     await expect(page.getByTestId('mindmap-canvas')).toBeVisible();
+    await expect(page.getByTestId('mindmap-root-node')).toBeVisible();
     await page.getByTestId('layout-right-tree').click();
+    await page.getByTestId('group-by-role').click();
+    await page.getByTestId('group-by-directory').click();
     await page.getByTestId('focus-filter-living').click();
     await page.getByTestId('focus-filter-all').click();
     await page.getByTestId('mindmap-node-f-3').click();
@@ -23,6 +26,17 @@ test.describe('Slogan V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.getByTestId('quick-preview-drawer')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('quick-preview-drawer')).toBeHidden();
+
+    // Verify mindmap filesystem create folder + frozen baseline lock guard
+    await page.getByTestId('btn-new-folder').click();
+    await page.getByTestId('fs-create-name-input').fill('04_fpga_rtl');
+    await page.getByTestId('fs-create-submit-btn').click();
+    await expect(page.getByText('04_fpga_rtl').first()).toBeVisible();
+
+    await page.getByTestId('mindmap-node-f-1').click();
+    await page.getByTestId('fs-delete-btn').click();
+    await page.getByTestId('fs-delete-confirm-btn').click();
+    await expect(page.getByTestId('fs-error-banner')).toContainText('定稿基线');
 
     // 3. Open Floating Agent Dock without leaving Mindmap, generate & apply proposal
     await page.getByTestId('agent-dock-fab').click();

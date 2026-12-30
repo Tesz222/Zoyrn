@@ -77,6 +77,48 @@ export function createSeedData(): SloganInitialData {
     ],
     files: [
       {
+        id: 'd-1',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '01_spec',
+        displayAlias: '01_规格需求',
+        isDir: true,
+        lifecycle: 'living',
+        role: 'input_spec',
+        size: 0,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-28T09:00:00Z',
+      },
+      {
+        id: 'd-2',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '02_spice',
+        displayAlias: '02_电路仿真',
+        isDir: true,
+        lifecycle: 'living',
+        role: 'sim_exp',
+        size: 0,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-30T10:15:00Z',
+      },
+      {
+        id: 'd-3',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '03_report',
+        displayAlias: '03_测试报告',
+        isDir: true,
+        lifecycle: 'living',
+        role: 'test_report',
+        size: 0,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-30T10:20:00Z',
+      },
+      {
         id: 'f-1',
         projectId: 'proj-1',
         rootId: 'r-1',
@@ -134,6 +176,34 @@ export function createSeedData(): SloganInitialData {
         frozenTampered: false,
         hidden: false,
         updatedAt: '2026-12-30T09:50:00Z',
+      },
+      {
+        id: 'd-p2-1',
+        projectId: 'proj-2',
+        rootId: 'r-2',
+        relPath: '01_algo',
+        displayAlias: '01_滤波算法',
+        isDir: true,
+        lifecycle: 'living',
+        role: 'design_code',
+        size: 0,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-29T18:00:00Z',
+      },
+      {
+        id: 'f-p2-1',
+        projectId: 'proj-2',
+        rootId: 'r-2',
+        relPath: '01_algo/lms_denoise.py',
+        displayAlias: 'LMS 自适应降噪脚本',
+        isDir: false,
+        lifecycle: 'living',
+        role: 'design_code',
+        size: 6120,
+        frozenTampered: false,
+        hidden: false,
+        updatedAt: '2026-12-29T18:05:00Z',
       },
     ],
     relations: [
@@ -328,14 +398,84 @@ export function createSeedData(): SloganInitialData {
   };
 }
 
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function normalizePosixRelPath(raw: string): { ok: true; path: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: false, error: '路径不能为空' };
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-zA-Z]:/.test(trimmed)) {
+    return { ok: false, error: '安全拦截：不允许使用绝对路径或盘符路径' };
+  }
+  const parts: string[] = [];
+  for (const seg of trimmed.replace(/\\/g, '/').split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') return { ok: false, error: '安全拦截：禁止路径穿越 (..)' };
+    if (/[<>:"|?*\0]/.test(seg)) return { ok: false, error: `文件名包含非法字符：${seg}` };
+    parts.push(seg);
+  }
+  if (parts.length === 0) return { ok: false, error: '路径无效' };
+  return { ok: true, path: parts.join('/') };
+}
+
+export async function invokeFsCreateDir(
+  projectId: string,
+  rootId: string,
+  rootDir: string,
+  relPath: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('fs_create_dir', { projectId, rootId, rootDir, relPath });
+  }
+}
+
+export async function invokeFsCreateFile(
+  projectId: string,
+  rootId: string,
+  rootDir: string,
+  relPath: string,
+  content: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('fs_create_file', { projectId, rootId, rootDir, relPath, content });
+  }
+}
+
+export async function invokeFsRenameOrMove(
+  projectId: string,
+  rootDir: string,
+  fileRefId: string,
+  newRelPath: string,
+  forceFrozen: boolean
+): Promise<void> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('fs_rename_or_move', { projectId, rootDir, fileRefId, newRelPath, forceFrozen });
+  }
+}
+
+export async function invokeFsDeleteToTrash(
+  projectId: string,
+  rootDir: string,
+  fileRefId: string,
+  forceFrozen: boolean
+): Promise<void> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('fs_delete_to_trash', { projectId, rootDir, fileRefId, forceFrozen });
+  }
+}
+
 /** Simulated / Tauri-bridged IPOP LAN scanner */
 export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanHostDTO[]> {
   const check = isPrivateCidr(cidr);
   if (!check.ok) {
     throw new Error(check.error);
   }
-  const hasTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-  if (hasTauri) {
+  if (isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<LanHostDTO[]>('lan_scan_start', { cidr, ports });
   }

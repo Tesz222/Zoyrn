@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Slogan — 工程画布与变更大脑",
         "width": 1360,
         "height": 860,

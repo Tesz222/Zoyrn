@@ -1,5 +1,13 @@
 import { create } from 'zustand';
-import { createSeedData, invokeLanScan } from '../lib/ipc';
+import {
+  createSeedData,
+  invokeFsCreateDir,
+  invokeFsCreateFile,
+  invokeFsDeleteToTrash,
+  invokeFsRenameOrMove,
+  invokeLanScan,
+  normalizePosixRelPath,
+} from '../lib/ipc';
 import type {
   ChangeLogDTO,
   ChangeQueueDTO,
@@ -21,7 +29,7 @@ import type {
   SearchHitDTO,
   TodoDTO,
 } from '../types/slogan';
-import type { MindmapLayoutMode } from '../features/mindmap/layout';
+import type { MindmapGroupBy, MindmapLayoutMode } from '../features/mindmap/layout';
 
 export const DEFAULT_PRIMARY_NAV_ORDER: PrimaryNavId[] = [
   'todos',
@@ -98,6 +106,9 @@ interface SloganState {
   relations: FileRelationDTO[];
   selectedFileId: string | null;
   mindmapLayout: MindmapLayoutMode;
+  mindmapGroupBy: MindmapGroupBy;
+  fsSyncEnabled: boolean;
+  collapsedNodeIds: string[];
   focusFilter: FocusFilterMode;
   undoStack: MindmapSnapshot[];
   redoStack: MindmapSnapshot[];
@@ -140,7 +151,25 @@ interface SloganState {
   }) => void;
   selectFile: (id: string | null) => void;
   setMindmapLayout: (mode: MindmapLayoutMode) => void;
+  setMindmapGroupBy: (groupBy: MindmapGroupBy) => void;
+  setFsSyncEnabled: (enabled: boolean) => void;
+  toggleCollapseNode: (nodeId: string) => void;
   setFocusFilter: (mode: FocusFilterMode) => void;
+  fsCreateDir: (parentRelPath: string, folderName: string) => Promise<{ ok: boolean; error?: string }>;
+  fsCreateFile: (
+    parentRelPath: string,
+    fileName: string,
+    content?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  fsRenameOrMove: (
+    fileId: string,
+    newRelPath: string,
+    forceFrozen?: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
+  fsDeleteToTrash: (
+    fileId: string,
+    forceFrozen?: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
   updateFileMeta: (
     fileId: string,
     patch: { lifecycle?: FileLifecycle; role?: FileRole; displayAlias?: string; hidden?: boolean; note?: string }
@@ -196,8 +225,11 @@ export const useSloganStore = create<SloganState>((set, get) => ({
   selectedProjectId: seed.projects[0]?.id ?? '',
   files: seed.files,
   relations: seed.relations,
-  selectedFileId: seed.files[0]?.id ?? null,
+  selectedFileId: seed.files.find((f) => !f.isDir)?.id ?? null,
   mindmapLayout: 'split-lr',
+  mindmapGroupBy: 'directory',
+  fsSyncEnabled: true,
+  collapsedNodeIds: [],
   focusFilter: 'all',
   undoStack: [],
   redoStack: [],
@@ -274,7 +306,333 @@ export const useSloganStore = create<SloganState>((set, get) => ({
 
   selectFile: (id) => set({ selectedFileId: id }),
   setMindmapLayout: (mode) => set({ mindmapLayout: mode }),
+  setMindmapGroupBy: (groupBy) => set({ mindmapGroupBy: groupBy }),
+  setFsSyncEnabled: (enabled) => {
+    set({ fsSyncEnabled: enabled });
+    get().showToast(enabled ? '已开启导图物理文件控制（新建/移动/移入回收站）' : '已切换为只读浏览模式（保护磁盘文件）');
+  },
+  toggleCollapseNode: (nodeId) =>
+    set((s) => ({
+      collapsedNodeIds: s.collapsedNodeIds.includes(nodeId)
+        ? s.collapsedNodeIds.filter((id) => id !== nodeId)
+        : [...s.collapsedNodeIds, nodeId],
+    })),
   setFocusFilter: (mode) => set({ focusFilter: mode }),
+
+  fsCreateDir: async (parentRelPath, folderName) => {
+    const s = get();
+    if (!s.fsSyncEnabled) {
+      return { ok: false, error: '当前处于只读浏览模式，请先开启「物理文件控制」' };
+    }
+    const cleanName = folderName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanName) return { ok: false, error: '请输入文件夹名称' };
+    const rawPath = parentRelPath ? `${parentRelPath}/${cleanName}` : cleanName;
+    const norm = normalizePosixRelPath(rawPath);
+    if (!norm.ok) return { ok: false, error: norm.error };
+
+    const project = s.projects.find((p) => p.id === s.selectedProjectId);
+    if (!project) return { ok: false, error: '未选择项目' };
+    const exists = s.files.some(
+      (f) => f.projectId === project.id && f.relPath.toLowerCase() === norm.path.toLowerCase()
+    );
+    if (exists) return { ok: false, error: `路径已存在：${norm.path}` };
+
+    try {
+      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      await invokeFsCreateDir(project.id, 'r-1', rootDir, norm.path);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    const now = new Date().toISOString();
+    const created: FileNodeDTO = {
+      id: `d-${Date.now()}`,
+      projectId: project.id,
+      rootId: 'r-1',
+      relPath: norm.path,
+      isDir: true,
+      lifecycle: 'living',
+      role: 'design_code',
+      size: 0,
+      frozenTampered: false,
+      hidden: false,
+      updatedAt: now,
+    };
+    const snapshot: MindmapSnapshot = { files: s.files, relations: s.relations };
+    set({
+      undoStack: [...s.undoStack.slice(-29), snapshot],
+      redoStack: [],
+      files: [...s.files, created],
+      selectedFileId: created.id,
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: project.id,
+          fileRefId: created.id,
+          relPath: created.relPath,
+          summary: `导图新建文件夹: ${created.relPath}`,
+          source: 'manual',
+          createdAt: now,
+        },
+        ...s.changeLogs,
+      ],
+    });
+    get().showToast(`已新建文件夹：${created.relPath}`);
+    return { ok: true };
+  },
+
+  fsCreateFile: async (parentRelPath, fileName, content = '') => {
+    const s = get();
+    if (!s.fsSyncEnabled) {
+      return { ok: false, error: '当前处于只读浏览模式，请先开启「物理文件控制」' };
+    }
+    const cleanName = fileName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanName) return { ok: false, error: '请输入文件名（如 spec_v3.md）' };
+    const rawPath = parentRelPath ? `${parentRelPath}/${cleanName}` : cleanName;
+    const norm = normalizePosixRelPath(rawPath);
+    if (!norm.ok) return { ok: false, error: norm.error };
+
+    const project = s.projects.find((p) => p.id === s.selectedProjectId);
+    if (!project) return { ok: false, error: '未选择项目' };
+    const exists = s.files.some(
+      (f) => f.projectId === project.id && f.relPath.toLowerCase() === norm.path.toLowerCase()
+    );
+    if (exists) return { ok: false, error: `目标文件已存在，已阻止覆盖：${norm.path}` };
+
+    try {
+      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      await invokeFsCreateFile(project.id, 'r-1', rootDir, norm.path, content);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    const now = new Date().toISOString();
+    const newFiles: FileNodeDTO[] = [...s.files];
+    // Ensure parent folder exists in files list
+    const slashIdx = norm.path.lastIndexOf('/');
+    if (slashIdx > 0) {
+      const parentPath = norm.path.slice(0, slashIdx);
+      const hasParent = newFiles.some(
+        (f) => f.projectId === project.id && f.relPath.toLowerCase() === parentPath.toLowerCase()
+      );
+      if (!hasParent) {
+        newFiles.push({
+          id: `d-${Date.now() - 1}`,
+          projectId: project.id,
+          rootId: 'r-1',
+          relPath: parentPath,
+          isDir: true,
+          lifecycle: 'living',
+          role: 'design_code',
+          size: 0,
+          frozenTampered: false,
+          hidden: false,
+          updatedAt: now,
+        });
+      }
+    }
+
+    const created: FileNodeDTO = {
+      id: `f-${Date.now()}`,
+      projectId: project.id,
+      rootId: 'r-1',
+      relPath: norm.path,
+      isDir: false,
+      lifecycle: 'living',
+      role: norm.path.endsWith('.md') ? 'input_spec' : norm.path.endsWith('.cir') ? 'sim_exp' : 'design_code',
+      size: new Blob([content]).size,
+      frozenTampered: false,
+      hidden: false,
+      note: content ? content.slice(0, 80) : undefined,
+      updatedAt: now,
+    };
+    newFiles.push(created);
+
+    const snapshot: MindmapSnapshot = { files: s.files, relations: s.relations };
+    set({
+      undoStack: [...s.undoStack.slice(-29), snapshot],
+      redoStack: [],
+      files: newFiles,
+      selectedFileId: created.id,
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: project.id,
+          fileRefId: created.id,
+          relPath: created.relPath,
+          summary: `导图新建文件: ${created.relPath}`,
+          source: 'manual',
+          createdAt: now,
+        },
+        ...s.changeLogs,
+      ],
+    });
+    get().showToast(`已新建文件：${created.relPath}`);
+    return { ok: true };
+  },
+
+  fsRenameOrMove: async (fileId, newRawRelPath, forceFrozen = false) => {
+    const s = get();
+    if (!s.fsSyncEnabled) {
+      return { ok: false, error: '当前处于只读浏览模式，请先开启「物理文件控制」' };
+    }
+    const target = s.files.find((f) => f.id === fileId);
+    if (!target) return { ok: false, error: '未找到目标节点' };
+    const project = s.projects.find((p) => p.id === target.projectId);
+    if (!project) return { ok: false, error: '未找到所属项目' };
+
+    if (!forceFrozen) {
+      if (target.lifecycle === 'frozen') {
+        return { ok: false, error: '🔒 定稿基线文件已锁定，禁止直接移动或改名，请先解除定稿锁定' };
+      }
+      if (
+        target.isDir &&
+        s.files.some(
+          (f) =>
+            f.projectId === target.projectId &&
+            f.lifecycle === 'frozen' &&
+            f.relPath.startsWith(`${target.relPath}/`)
+        )
+      ) {
+        return { ok: false, error: '🔒 该文件夹包含定稿基线文件，禁止直接移动或改名' };
+      }
+    }
+
+    const norm = normalizePosixRelPath(newRawRelPath);
+    if (!norm.ok) return { ok: false, error: norm.error };
+    if (norm.path === target.relPath) return { ok: true };
+
+    if (target.isDir && norm.path.startsWith(`${target.relPath}/`)) {
+      return { ok: false, error: '不能将文件夹移动到自身子目录内' };
+    }
+
+    const caseOnly = target.relPath.toLowerCase() === norm.path.toLowerCase();
+    const conflict = s.files.some(
+      (f) =>
+        f.projectId === target.projectId &&
+        f.id !== target.id &&
+        f.relPath.toLowerCase() === norm.path.toLowerCase()
+    );
+    if (conflict && !caseOnly) {
+      return { ok: false, error: `目标路径已存在，无法覆盖：${norm.path}` };
+    }
+
+    try {
+      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      await invokeFsRenameOrMove(project.id, rootDir, target.id, norm.path, forceFrozen);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    const now = new Date().toISOString();
+    const oldPrefix = `${target.relPath}/`;
+    let cascaded = 0;
+    const nextFiles = s.files.map((f) => {
+      if (f.id === target.id) {
+        return { ...f, relPath: norm.path, updatedAt: now };
+      }
+      if (target.isDir && f.projectId === target.projectId && f.relPath.startsWith(oldPrefix)) {
+        cascaded += 1;
+        return { ...f, relPath: `${norm.path}/${f.relPath.slice(oldPrefix.length)}`, updatedAt: now };
+      }
+      return f;
+    });
+
+    const snapshot: MindmapSnapshot = { files: s.files, relations: s.relations };
+    set({
+      undoStack: [...s.undoStack.slice(-29), snapshot],
+      redoStack: [],
+      files: nextFiles,
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: project.id,
+          fileRefId: target.id,
+          relPath: norm.path,
+          summary: `导图移动/重命名: ${target.relPath} → ${norm.path}${cascaded > 0 ? `（含 ${cascaded} 个子项）` : ''}`,
+          source: 'manual',
+          createdAt: now,
+        },
+        ...s.changeLogs,
+      ],
+    });
+    get().showToast(
+      `已移动至 ${norm.path}${cascaded > 0 ? `（${cascaded} 个子项路径同步更新，关系边不断链）` : ''}`
+    );
+    return { ok: true };
+  },
+
+  fsDeleteToTrash: async (fileId, forceFrozen = false) => {
+    const s = get();
+    if (!s.fsSyncEnabled) {
+      return { ok: false, error: '当前处于只读浏览模式，请先开启「物理文件控制」' };
+    }
+    const target = s.files.find((f) => f.id === fileId);
+    if (!target) return { ok: false, error: '未找到目标节点' };
+    const project = s.projects.find((p) => p.id === target.projectId);
+    if (!project) return { ok: false, error: '未找到所属项目' };
+
+    if (!forceFrozen) {
+      if (target.lifecycle === 'frozen') {
+        return { ok: false, error: '🔒 定稿基线文件已锁定，禁止删除，请先将文件活性切回「活文件」或解锁' };
+      }
+      if (
+        target.isDir &&
+        s.files.some(
+          (f) =>
+            f.projectId === target.projectId &&
+            f.lifecycle === 'frozen' &&
+            f.relPath.startsWith(`${target.relPath}/`)
+        )
+      ) {
+        return { ok: false, error: '🔒 该文件夹包含定稿基线文件，禁止删除' };
+      }
+    }
+
+    try {
+      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      await invokeFsDeleteToTrash(project.id, rootDir, target.id, forceFrozen);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    const oldPrefix = `${target.relPath}/`;
+    const removedIds = new Set<string>([target.id]);
+    if (target.isDir) {
+      s.files.forEach((f) => {
+        if (f.projectId === target.projectId && f.relPath.startsWith(oldPrefix)) {
+          removedIds.add(f.id);
+        }
+      });
+    }
+
+    const now = new Date().toISOString();
+    const snapshot: MindmapSnapshot = { files: s.files, relations: s.relations };
+    const remainingFiles = s.files.filter((f) => !removedIds.has(f.id));
+    set({
+      undoStack: [...s.undoStack.slice(-29), snapshot],
+      redoStack: [],
+      files: remainingFiles,
+      relations: s.relations.filter((r) => !removedIds.has(r.sourceRefId) && !removedIds.has(r.targetRefId)),
+      selectedFileId: removedIds.has(s.selectedFileId ?? '')
+        ? remainingFiles.find((f) => f.projectId === project.id && !f.isDir)?.id ?? null
+        : s.selectedFileId,
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: project.id,
+          fileRefId: target.id,
+          relPath: target.relPath,
+          summary: `导图移入回收站: ${target.relPath}${removedIds.size > 1 ? `（含 ${removedIds.size - 1} 个子项）` : ''}`,
+          source: 'manual',
+          createdAt: now,
+        },
+        ...s.changeLogs,
+      ],
+    });
+    get().showToast(`已将 ${target.relPath} 移入系统回收站`);
+    return { ok: true };
+  },
 
   updateFileMeta: (fileId, patch) => {
     const s = get();

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { computeMindmapLayout } from '../features/mindmap/layout';
@@ -63,6 +63,31 @@ describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
     expect(await screen.findByTestId('agent-proposal-card')).toBeInTheDocument();
     await user.click(screen.getByTestId('agent-apply-btn'));
     expect(screen.queryByTestId('agent-proposal-card')).not.toBeInTheDocument();
+  });
+
+  it('supports mindmap filesystem control: create folder/file, move, frozen lock, and trash delete', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByTestId('nav-mindmap'));
+    expect(screen.getByTestId('mindmap-root-node')).toBeInTheDocument();
+
+    // Create new folder 04_firmware under project root
+    await user.click(screen.getByTestId('btn-new-folder'));
+    await user.type(screen.getByTestId('fs-create-name-input'), '04_firmware');
+    await user.click(screen.getByTestId('fs-create-submit-btn'));
+    expect(screen.getByText('04_firmware')).toBeInTheDocument();
+
+    // Create new file inside 04_firmware
+    await user.click(screen.getByTestId('btn-new-file'));
+    await user.type(screen.getByTestId('fs-create-name-input'), 'adc_ctrl.v');
+    await user.click(screen.getByTestId('fs-create-submit-btn'));
+    expect(screen.getByText('adc_ctrl.v')).toBeInTheDocument();
+
+    // Frozen baseline file f-1 cannot be deleted directly
+    fireEvent.click(screen.getByTestId('mindmap-node-f-1'));
+    await user.click(screen.getByTestId('fs-delete-btn'));
+    await user.click(screen.getByTestId('fs-delete-confirm-btn'));
+    expect(await screen.findByTestId('fs-error-banner')).toHaveTextContent('定稿基线');
   });
 
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {
