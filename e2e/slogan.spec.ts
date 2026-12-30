@@ -38,6 +38,11 @@ test.describe('Slogan V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     await page.getByTestId('fs-delete-confirm-btn').click();
     await expect(page.getByTestId('fs-error-banner')).toContainText('定稿基线');
 
+    // Verify Mindmap right-click context menu & _bk sync
+    await page.getByTestId('mindmap-root-node').click({ button: 'right' });
+    await expect(page.getByTestId('mindmap-context-menu')).toBeVisible();
+    await page.getByTestId('mindmap-sync-bk').click();
+
     // 3. Open Floating Agent Dock without leaving Mindmap, generate & apply proposal
     await page.getByTestId('agent-dock-fab').click();
     await expect(page.getByTestId('agent-dock-panel')).toBeVisible();

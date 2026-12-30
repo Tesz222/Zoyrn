@@ -1,9 +1,13 @@
 use rusqlite::Connection;
+use serde::Serialize;
 use slogan_core::{
     db,
-    files::FileRef,
-    fs_ops::{self, DeleteResult, MoveResult},
+    files::{self, FileRef},
+    fs_ops::{self, DeleteResult, FilePreview, MoveResult},
     lan_scan::{self, LanHost},
+    projects::{self, CreateProjectInput},
+    shadow_git::{self, ShadowBkStatus},
+    watcher::{self, ScanReport},
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -13,11 +17,130 @@ pub struct AppState {
     pub db: Mutex<Connection>,
 }
 
-fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<std::sync::MutexGuard<'a, Connection>, String> {
+#[derive(Debug, Clone, Serialize)]
+pub struct MountScanResult {
+    pub project_id: String,
+    pub root_id: String,
+    pub root_dir: String,
+    pub report: ScanReport,
+    pub files: Vec<FileRef>,
+}
+
+fn lock_db<'a>(
+    state: &'a State<'_, AppState>,
+) -> Result<std::sync::MutexGuard<'a, Connection>, String> {
     state
         .db
         .lock()
         .map_err(|_| "数据库互斥锁已被占用".to_string())
+}
+
+#[tauri::command]
+fn mount_and_scan_project_dir(
+    state: State<'_, AppState>,
+    project_code: String,
+    project_name: String,
+    archetype: String,
+    root_dir: String,
+) -> Result<MountScanResult, String> {
+    let dir = PathBuf::from(root_dir.trim());
+    if !dir.exists() || !dir.is_dir() {
+        return Err(format!("本地目录不存在或不是文件夹: {}", dir.display()));
+    }
+    let conn = lock_db(&state)?;
+    let existing = projects::list_projects(&conn)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|p| p.code == project_code || p.name == project_name);
+
+    let proj = match existing {
+        Some(p) => p,
+        None => projects::create_project(
+            &conn,
+            &CreateProjectInput {
+                code: project_code,
+                name: project_name,
+                description: String::new(),
+                archetype: if projects::VALID_ARCHETYPES.contains(&archetype.as_str()) {
+                    archetype
+                } else {
+                    "general_rd".into()
+                },
+                domain_packs: vec![],
+            },
+        )
+        .map_err(|e| e.to_string())?,
+    };
+
+    let root = projects::add_project_root(&conn, &proj.id, "main", true, "local-pc", &dir)
+        .map_err(|e| e.to_string())?;
+    let report = watcher::scan_project_root(&conn, &proj.id, &root.id, &dir, &[])
+        .map_err(|e| e.to_string())?;
+    let scanned_files = files::list_file_refs(&conn, &proj.id).map_err(|e| e.to_string())?;
+
+    Ok(MountScanResult {
+        project_id: proj.id,
+        root_id: root.id,
+        root_dir: dir.to_string_lossy().into_owned(),
+        report,
+        files: scanned_files,
+    })
+}
+
+#[tauri::command]
+fn sync_project_shadow_bk(
+    state: State<'_, AppState>,
+    project_code: String,
+    project_name: String,
+    root_dir: String,
+    commit_message: String,
+) -> Result<ShadowBkStatus, String> {
+    let dir = PathBuf::from(root_dir.trim());
+    if !dir.exists() || !dir.is_dir() {
+        return Err(format!("本地源目录不存在: {}", dir.display()));
+    }
+    let conn = lock_db(&state)?;
+    let existing = projects::list_projects(&conn)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|p| p.code == project_code || p.name == project_name);
+
+    let proj = match existing {
+        Some(p) => p,
+        None => projects::create_project(
+            &conn,
+            &CreateProjectInput {
+                code: project_code,
+                name: project_name,
+                description: String::new(),
+                archetype: "general_rd".into(),
+                domain_packs: vec![],
+            },
+        )
+        .map_err(|e| e.to_string())?,
+    };
+
+    let threshold_bytes = (proj.bk_large_file_mb.max(1) as u64) * 1024 * 1024;
+    shadow_git::init_and_sync_shadow_bk(
+        &conn,
+        &proj.id,
+        &dir,
+        "main",
+        None,
+        threshold_bytes,
+        if commit_message.trim().is_empty() {
+            "Slogan shadow backup sync"
+        } else {
+            commit_message.trim()
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn fs_read_preview(root_dir: String, rel_path: String) -> Result<FilePreview, String> {
+    fs_ops::fs_read_preview(&PathBuf::from(root_dir), &rel_path, 128 * 1024)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -29,8 +152,14 @@ fn fs_create_dir(
     rel_path: String,
 ) -> Result<FileRef, String> {
     let conn = lock_db(&state)?;
-    fs_ops::fs_create_dir(&conn, &project_id, &root_id, &PathBuf::from(root_dir), &rel_path)
-        .map_err(|e| e.to_string())
+    fs_ops::fs_create_dir(
+        &conn,
+        &project_id,
+        &root_id,
+        &PathBuf::from(root_dir),
+        &rel_path,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -116,6 +245,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            mount_and_scan_project_dir,
+            sync_project_shadow_bk,
+            fs_read_preview,
             fs_create_dir,
             fs_create_file,
             fs_rename_or_move,

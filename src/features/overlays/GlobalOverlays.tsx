@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Bot, X, Search, GitCommitHorizontal, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bot, Copy, X, Search, GitCommitHorizontal, Sparkles } from 'lucide-react';
 import { useSloganStore } from '../../stores/useSloganStore';
+import { invokeReadFilePreview, type FilePreviewResult } from '../../lib/ipc';
 import { LifecycleBadge, RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
 
 export const GlobalOverlays: React.FC = () => {
@@ -11,6 +12,7 @@ export const GlobalOverlays: React.FC = () => {
     agentDockOpen,
     shortcutHelpOpen,
     files,
+    fileContents,
     projects,
     selectedProjectId,
     selectedFileId,
@@ -28,17 +30,54 @@ export const GlobalOverlays: React.FC = () => {
     commitChangeItem,
     generateAgentProposal,
     applyAgentProposal,
+    showToast,
   } = useSloganStore();
 
   const [query, setQuery] = useState('');
   const [summaries, setSummaries] = useState<Record<string, string>>({});
   const [includeDiff, setIncludeDiff] = useState(true);
+  const [previewData, setPreviewData] = useState<FilePreviewResult | null>(null);
 
   const previewFile = files.find((f) => f.id === previewFileId);
   const pendingQueue = changeQueue.filter((q) => q.status === 'pending');
   const activeProj = projects.find((p) => p.id === selectedProjectId);
   const activeFile = files.find((f) => f.id === selectedFileId);
   const hits = searchOpen ? searchGlobal(query) : [];
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!previewFile) {
+      setPreviewData(null);
+      return;
+    }
+    const proj = projects.find((p) => p.id === previewFile.projectId);
+    const rootDir = proj?.rootDir || (proj?.bkDir ? proj.bkDir.replace(/_bk$/, '') : 'E:/Work');
+    const queuedDiff = changeQueue.find((q) => q.fileRefId === previewFile.id)?.diffPreview;
+    const savedBody = fileContents[previewFile.id];
+    const fallback =
+      savedBody ??
+      queuedDiff ??
+      `# 预览：${previewFile.relPath}\n\n备注：${previewFile.note || '无备注'}\n（桌面端将直接读取本地磁盘文本 / RTL / SPICE / 图片元数据）`;
+
+    invokeReadFilePreview(rootDir, previewFile.relPath, fallback)
+      .then((res) => {
+        if (!cancelled) setPreviewData(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPreviewData({
+            relPath: previewFile.relPath,
+            kind: 'text',
+            sizeBytes: previewFile.size,
+            truncated: false,
+            content: `${fallback}\n\n[磁盘读取提示] ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewFile?.id, previewFile?.relPath, projects, changeQueue, fileContents]);
 
   return (
     <>
@@ -130,7 +169,26 @@ export const GlobalOverlays: React.FC = () => {
                 <X size={16} aria-hidden="true" />
               </RaisedButton>
             </div>
-            <LifecycleBadge lifecycle={previewFile.lifecycle} tampered={previewFile.frozenTampered} />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <LifecycleBadge lifecycle={previewFile.lifecycle} tampered={previewFile.frozenTampered} />
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {previewData?.truncated && (
+                  <span className="neu-pill" style={{ color: 'var(--color-warn-text)' }}>
+                    已截断前 128KB
+                  </span>
+                )}
+                <RaisedButton
+                  onClick={() => {
+                    navigator.clipboard?.writeText(previewFile.relPath).catch(() => {});
+                    showToast(`已复制相对路径：${previewFile.relPath}`);
+                  }}
+                  style={{ padding: '6px 10px', fontSize: 12 }}
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  <span>复制路径</span>
+                </RaisedButton>
+              </div>
+            </div>
             <div
               className="font-mono-tech"
               style={{
@@ -143,8 +201,7 @@ export const GlobalOverlays: React.FC = () => {
                 fontSize: 13,
               }}
             >
-              {changeQueue.find((q) => q.fileRefId === previewFile.id)?.diffPreview ||
-                `# 预览：${previewFile.relPath}\n\n备注：${previewFile.note || '无备注'}\n（支持 PDF / Markdown / 高清示波器图缩放 / RTL 与代码高亮 / 文本 Diff）`}
+              {previewData?.content ?? '正在读取文件内容...'}
             </div>
           </SoftCard>
         </div>

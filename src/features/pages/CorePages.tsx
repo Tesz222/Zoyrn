@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, FolderPlus, GitCommitHorizontal, Plus, ArrowRight } from 'lucide-react';
+import { Check, FolderPlus, FolderSync, GitCommitHorizontal, Plus, ArrowRight, RotateCcw } from 'lucide-react';
 import { NAV_LABELS, useSloganStore } from '../../stores/useSloganStore';
 import { RaisedButton, RecessedInput, SoftCard, SoftToggle } from '../../components/Neumorphic';
 import type { PrimaryNavId, QuickNoteDTO } from '../../types/slogan';
@@ -108,11 +108,15 @@ export const TodosPage: React.FC = () => {
 };
 
 export const ProjectsPage: React.FC = () => {
-  const { projects, createProject, selectProject, setRoute } = useSloganStore();
+  const { projects, createProject, mountProjectDirectory, syncProjectShadowBk, selectProject, setRoute } =
+    useSloganStore();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [rootDir, setRootDir] = useState('');
   const [archetype, setArchetype] = useState('general_rd');
   const [desc, setDesc] = useState('');
+  const [mountingId, setMountingId] = useState<string | null>(null);
+  const [mountPathDraft, setMountPathDraft] = useState('');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
@@ -122,15 +126,17 @@ export const ProjectsPage: React.FC = () => {
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim()) return;
-            createProject({ code, name, description: desc, archetype, domainPacks: [archetype] });
+            createProject({ code, name, description: desc, archetype, domainPacks: [archetype], rootDir });
             setCode('');
             setName('');
+            setRootDir('');
             setDesc('');
           }}
           className="responsive-form-grid"
         >
           <RecessedInput aria-label="项目编号" placeholder="编号 PRJ-003" value={code} onChange={(e) => setCode(e.target.value)} />
           <RecessedInput aria-label="项目名称" placeholder="项目名称（自动生成 _bk 备份）" value={name} onChange={(e) => setName(e.target.value)} />
+          <RecessedInput aria-label="本地目录路径" placeholder="本地路径（可选，如 E:\Work\Board）" value={rootDir} onChange={(e) => setRootDir(e.target.value)} />
           <select aria-label="工程形态" className="neu-select" value={archetype} onChange={(e) => setArchetype(e.target.value)}>
             <option value="general_rd">通用研发 / 探索型</option>
             <option value="software_ai">软件 / 算法 / AI 工程</option>
@@ -157,23 +163,80 @@ export const ProjectsPage: React.FC = () => {
             </div>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{p.name}</h2>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>{p.description || '无描述'}</p>
-            <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              影子 Git：{p.bkDir || '未启用'}（大文件阈值 {p.bkLargeFileMb}MB）
+            <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+              本地目录：{p.rootDir || '未挂载'}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 8 }}>
+            <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
+              影子 Git：{p.bkDir || '未启用'}（{p.bkLargeFileMb}MB 分级{p.lastBkCommit ? ` · ${p.lastBkCommit}` : ''}）
+            </div>
+
+            {mountingId === p.id && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <RecessedInput
+                  aria-label="挂载本地目录路径"
+                  data-testid={`mount-dir-input-${p.id}`}
+                  value={mountPathDraft}
+                  onChange={(e) => setMountPathDraft(e.target.value)}
+                  placeholder="输入本地工程绝对路径，如 E:\Work\ADC_RevB"
+                />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <RaisedButton
+                    variant="primary"
+                    data-testid={`mount-dir-confirm-${p.id}`}
+                    onClick={async () => {
+                      const res = await mountProjectDirectory(p.id, mountPathDraft);
+                      if (res.ok) setMountingId(null);
+                    }}
+                    style={{ padding: '7px 12px', fontSize: 13 }}
+                  >
+                    确认扫描挂载
+                  </RaisedButton>
+                  <RaisedButton
+                    onClick={() => setMountingId(null)}
+                    style={{ padding: '7px 12px', fontSize: 13 }}
+                  >
+                    取消
+                  </RaisedButton>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 8 }}>
               <span className="neu-pill tabular-nums" style={{ color: p.pendingChanges > 0 ? 'var(--color-warn-text)' : 'var(--color-mint-text)' }}>
                 待记变更 {p.pendingChanges}
               </span>
-              <RaisedButton
-                variant="primary"
-                onClick={() => {
-                  selectProject(p.id);
-                  setRoute('mindmap');
-                }}
-              >
-                <span>打开导图</span>
-                <ArrowRight size={15} aria-hidden="true" />
-              </RaisedButton>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <RaisedButton
+                  data-testid={`btn-mount-dir-${p.id}`}
+                  onClick={() => {
+                    setMountingId(p.id);
+                    setMountPathDraft(p.rootDir || '');
+                  }}
+                  style={{ padding: '8px 12px', fontSize: 13 }}
+                >
+                  <FolderSync size={14} aria-hidden="true" />
+                  <span>挂载目录</span>
+                </RaisedButton>
+                <RaisedButton
+                  data-testid={`btn-sync-bk-${p.id}`}
+                  onClick={() => syncProjectShadowBk(p.id)}
+                  style={{ padding: '8px 12px', fontSize: 13 }}
+                >
+                  <GitCommitHorizontal size={14} aria-hidden="true" />
+                  <span>同步 _bk</span>
+                </RaisedButton>
+                <RaisedButton
+                  variant="primary"
+                  onClick={() => {
+                    selectProject(p.id);
+                    setRoute('mindmap');
+                  }}
+                  style={{ padding: '8px 12px', fontSize: 13 }}
+                >
+                  <span>打开导图</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </RaisedButton>
+              </div>
             </div>
           </SoftCard>
         ))}
@@ -329,7 +392,7 @@ export const QuickNotesPage: React.FC = () => {
 };
 
 export const SettingsPage: React.FC = () => {
-  const { navOrder, hiddenNavIds, theme, toggleNavHidden, setTheme, showToast } = useSloganStore();
+  const { navOrder, hiddenNavIds, theme, toggleNavHidden, setTheme, resetDemoData, showToast } = useSloganStore();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
       <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -371,16 +434,22 @@ export const SettingsPage: React.FC = () => {
         </div>
       </SoftCard>
 
-      <SoftCard style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <SoftCard style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
-          <div style={{ fontWeight: 500 }}>单一 SQLite 热备份（VACUUM INTO）</div>
+          <div style={{ fontWeight: 500 }}>单一 SQLite 热备份与本地状态重置</div>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            100% 本地离线，拒绝覆盖已有备份文件，确保数据便携零锁定
+            100% 本地离线，拒绝覆盖已有备份文件，支持一键恢复初始工程示例数据
           </div>
         </div>
-        <RaisedButton variant="primary" onClick={() => showToast('已生成一致性热备份快照（VACUUM INTO ok）')}>
-          立即热备份
-        </RaisedButton>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <RaisedButton onClick={resetDemoData} data-testid="btn-reset-demo">
+            <RotateCcw size={15} aria-hidden="true" />
+            <span>重置示例数据</span>
+          </RaisedButton>
+          <RaisedButton variant="primary" onClick={() => showToast('已生成一致性热备份快照（VACUUM INTO ok）')}>
+            立即热备份
+          </RaisedButton>
+        </div>
       </SoftCard>
     </div>
   );

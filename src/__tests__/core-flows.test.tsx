@@ -88,6 +88,25 @@ describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
     await user.click(screen.getByTestId('fs-delete-btn'));
     await user.click(screen.getByTestId('fs-delete-confirm-btn'));
     expect(await screen.findByTestId('fs-error-banner')).toHaveTextContent('定稿基线');
+
+    // Right-click context menu on root node opens cleanly
+    fireEvent.contextMenu(screen.getByTestId('mindmap-root-node'));
+    expect(screen.getByTestId('mindmap-context-menu')).toBeInTheDocument();
+  });
+
+  it('mounts local directory and syncs _bk shadow backup from Projects page', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByTestId('nav-projects'));
+    await user.click(screen.getByTestId('btn-mount-dir-proj-1'));
+    const input = screen.getByTestId('mount-dir-input-proj-1');
+    await user.clear(input);
+    await user.type(input, 'E:/Work/ADC_RevC');
+    await user.click(screen.getByTestId('mount-dir-confirm-proj-1'));
+    expect((await screen.findAllByText(/E:\/Work\/ADC_RevC/)).length).toBeGreaterThanOrEqual(2);
+
+    await user.click(screen.getByTestId('btn-sync-bk-proj-1'));
+    expect((await screen.findAllByText(/E:\/Work\/ADC_RevC_bk/)).length).toBeGreaterThanOrEqual(1);
   });
 
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {

@@ -28,6 +28,15 @@ pub struct DeleteResult {
     pub cascaded_children: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FilePreview {
+    pub rel_path: String,
+    pub kind: String, // "text" | "image" | "binary"
+    pub size_bytes: u64,
+    pub truncated: bool,
+    pub content: String,
+}
+
 fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -345,6 +354,70 @@ where
     })
 }
 
+/// Safely read a bounded text/image/binary preview strictly within `root_dir`.
+pub fn fs_read_preview(
+    root_dir: &Path,
+    raw_rel_path: &str,
+    max_bytes: usize,
+) -> Result<FilePreview> {
+    let rel_path = normalize_posix_rel_path(raw_rel_path)?;
+    let abs_path = resolve_under_root(root_dir, &rel_path)?;
+    if !abs_path.exists() || abs_path.is_dir() {
+        return Err(SloganError::NotFound(format!("文件不存在: {rel_path}")));
+    }
+
+    let meta = std::fs::metadata(&abs_path)?;
+    let size_bytes = meta.len();
+    let ext = abs_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+        return Ok(FilePreview {
+            rel_path,
+            kind: "image".into(),
+            size_bytes,
+            truncated: false,
+            content: format!(
+                "图像文件 ({} KB) · 本地绝对路径：{}",
+                size_bytes / 1024,
+                abs_path.display()
+            ),
+        });
+    }
+
+    let cap = max_bytes.clamp(1024, 256 * 1024);
+    let raw = std::fs::read(&abs_path)?;
+    let truncated = raw.len() > cap;
+    let slice = if truncated { &raw[..cap] } else { &raw[..] };
+
+    // Detect NUL bytes -> binary
+    if slice.contains(&0) {
+        return Ok(FilePreview {
+            rel_path,
+            kind: "binary".into(),
+            size_bytes,
+            truncated: false,
+            content: format!(
+                "二进制工程文件 ({:.1} KB) · SHA-256: {}",
+                size_bytes as f64 / 1024.0,
+                sha256_bytes(&raw)
+            ),
+        });
+    }
+
+    let text = String::from_utf8_lossy(slice).into_owned();
+    Ok(FilePreview {
+        rel_path,
+        kind: "text".into(),
+        size_bytes,
+        truncated,
+        content: text,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,5 +543,27 @@ mod tests {
         assert_eq!(del.cascaded_children, 1);
         assert!(fake_trash.join("01_spec").exists());
         assert!(list_file_refs(&conn, &p.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_fs_read_preview_text_truncation_binary_and_path_jail() {
+        let tmp = tempdir().unwrap();
+        let root_dir = tmp.path().join("project_root");
+        std::fs::create_dir_all(&root_dir).unwrap();
+
+        let long_text = "A".repeat(2048);
+        std::fs::write(root_dir.join("notes.md"), &long_text).unwrap();
+        std::fs::write(root_dir.join("fw.bin"), [0u8, 1, 2, 3]).unwrap();
+
+        let txt = fs_read_preview(&root_dir, "notes.md", 1024).unwrap();
+        assert_eq!(txt.kind, "text");
+        assert!(txt.truncated);
+        assert_eq!(txt.content.len(), 1024);
+
+        let bin = fs_read_preview(&root_dir, "fw.bin", 1024).unwrap();
+        assert_eq!(bin.kind, "binary");
+        assert!(bin.content.contains("SHA-256"));
+
+        assert!(fs_read_preview(&root_dir, "../outside.txt", 1024).is_err());
     }
 }

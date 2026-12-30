@@ -34,9 +34,11 @@ export interface ProjectDTO {
   description: string;
   archetype: string;
   domainPacks: string[];
+  rootDir?: string;
   bkEnabled: boolean;
   bkDir?: string;
   bkLargeFileMb: number;
+  lastBkCommit?: string;
   rootCount: number;
   pendingChanges: number;
   updatedAt: string;

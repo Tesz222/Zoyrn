@@ -6,6 +6,8 @@ import {
   invokeFsDeleteToTrash,
   invokeFsRenameOrMove,
   invokeLanScan,
+  invokeMountAndScanDir,
+  invokeSyncShadowBk,
   normalizePosixRelPath,
 } from '../lib/ipc';
 import type {
@@ -58,6 +60,31 @@ export const NAV_LABELS: Record<NavRouteId, string> = {
 
 const HIDDEN_NAV_STORAGE_KEY = 'slogan_hidden_nav_v1';
 const THEME_STORAGE_KEY = 'slogan_theme_v1';
+const WORKSPACE_STORAGE_KEY = 'slogan_workspace_v12';
+
+interface PersistedWorkspace {
+  projects: ProjectDTO[];
+  files: FileNodeDTO[];
+  relations: FileRelationDTO[];
+  fileContents: Record<string, string>;
+  todos: TodoDTO[];
+  quickNotes: QuickNoteDTO[];
+  changeLogs: ChangeLogDTO[];
+}
+
+function loadPersistedWorkspace(): Partial<PersistedWorkspace> | null {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.projects) && Array.isArray(parsed.files)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 function loadHiddenNav(): PrimaryNavId[] {
   try {
@@ -103,6 +130,7 @@ interface SloganState {
   projects: ProjectDTO[];
   selectedProjectId: string;
   files: FileNodeDTO[];
+  fileContents: Record<string, string>;
   relations: FileRelationDTO[];
   selectedFileId: string | null;
   mindmapLayout: MindmapLayoutMode;
@@ -148,7 +176,17 @@ interface SloganState {
     description: string;
     archetype: string;
     domainPacks: string[];
+    rootDir?: string;
   }) => void;
+  mountProjectDirectory: (
+    projectId: string,
+    absDirPath: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  syncProjectShadowBk: (
+    projectId: string,
+    message?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  resetDemoData: () => void;
   selectFile: (id: string | null) => void;
   setMindmapLayout: (mode: MindmapLayoutMode) => void;
   setMindmapGroupBy: (groupBy: MindmapGroupBy) => void;
@@ -210,10 +248,14 @@ interface SloganState {
 }
 
 const seed = createSeedData();
+const persisted = loadPersistedWorkspace();
 const initialTheme = loadTheme();
 if (typeof document !== 'undefined') {
   document.documentElement.dataset.theme = initialTheme;
 }
+
+const initialProjects = persisted?.projects?.length ? persisted.projects : seed.projects;
+const initialFiles = persisted?.files?.length ? persisted.files : seed.files;
 
 export const useSloganStore = create<SloganState>((set, get) => ({
   activeRoute: 'todos',
@@ -221,11 +263,12 @@ export const useSloganStore = create<SloganState>((set, get) => ({
   hiddenNavIds: loadHiddenNav(),
   theme: initialTheme,
 
-  projects: seed.projects,
-  selectedProjectId: seed.projects[0]?.id ?? '',
-  files: seed.files,
-  relations: seed.relations,
-  selectedFileId: seed.files.find((f) => !f.isDir)?.id ?? null,
+  projects: initialProjects,
+  selectedProjectId: initialProjects[0]?.id ?? '',
+  files: initialFiles,
+  fileContents: persisted?.fileContents ?? {},
+  relations: persisted?.relations ?? seed.relations,
+  selectedFileId: initialFiles.find((f) => !f.isDir)?.id ?? null,
   mindmapLayout: 'split-lr',
   mindmapGroupBy: 'directory',
   fsSyncEnabled: true,
@@ -235,12 +278,12 @@ export const useSloganStore = create<SloganState>((set, get) => ({
   redoStack: [],
 
   changeQueue: seed.changeQueue,
-  changeLogs: seed.changeLogs,
-  todos: seed.todos,
+  changeLogs: persisted?.changeLogs ?? seed.changeLogs,
+  todos: persisted?.todos ?? seed.todos,
   deskItems: seed.deskItems,
   libraryItems: seed.libraryItems,
   knowledgeDocs: seed.knowledgeDocs,
-  quickNotes: seed.quickNotes,
+  quickNotes: persisted?.quickNotes ?? seed.quickNotes,
   contacts: seed.contacts,
   lanHosts: [],
   lanScanning: false,
@@ -286,6 +329,9 @@ export const useSloganStore = create<SloganState>((set, get) => ({
 
   createProject: (input) => {
     const id = `proj-${Date.now()}`;
+    const cleanRoot = input.rootDir?.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const defaultRoot = `E:/Work/${input.name.trim().replace(/\s+/g, '_')}`;
+    const finalRoot = cleanRoot || defaultRoot;
     const next: ProjectDTO = {
       id,
       code: input.code.trim() || `PRJ-${Date.now().toString().slice(-4)}`,
@@ -293,15 +339,142 @@ export const useSloganStore = create<SloganState>((set, get) => ({
       description: input.description.trim(),
       archetype: input.archetype,
       domainPacks: input.domainPacks,
+      rootDir: finalRoot,
       bkEnabled: true,
-      bkDir: `E:/Work/${input.name.trim().replace(/\s+/g, '_')}_bk`,
+      bkDir: `${finalRoot}_bk`,
       bkLargeFileMb: 20,
       rootCount: 1,
       pendingChanges: 0,
       updatedAt: new Date().toISOString(),
     };
     set((s) => ({ projects: [next, ...s.projects], selectedProjectId: id }));
-    get().showToast(`已创建项目 ${next.code} 并初始化 ${next.name}_bk 影子备份`);
+    get().showToast(`已创建项目 ${next.code} 并绑定目录 ${finalRoot}`);
+  },
+
+  mountProjectDirectory: async (projectId, absDirPath) => {
+    const s = get();
+    const proj = s.projects.find((p) => p.id === projectId);
+    if (!proj) return { ok: false, error: '未找到目标项目' };
+    try {
+      const res = await invokeMountAndScanDir(proj.code, proj.name, proj.archetype, absDirPath);
+      const normRoot = res.rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
+      const now = new Date().toISOString();
+      set((st) => {
+        const otherFiles = st.files.filter((f) => f.projectId !== projectId);
+        let nextProjectFiles = st.files.filter((f) => f.projectId === projectId);
+        if (res.files && res.files.length > 0) {
+          nextProjectFiles = res.files.map((f) => ({ ...f, projectId }));
+        } else if (nextProjectFiles.length === 0) {
+          nextProjectFiles = [
+            {
+              id: `d-${Date.now()}-1`,
+              projectId,
+              rootId: 'r-1',
+              relPath: '01_spec',
+              displayAlias: '01_规格需求',
+              isDir: true,
+              lifecycle: 'living',
+              role: 'input_spec',
+              size: 0,
+              frozenTampered: false,
+              hidden: false,
+              updatedAt: now,
+            },
+            {
+              id: `f-${Date.now()}-1`,
+              projectId,
+              rootId: 'r-1',
+              relPath: '01_spec/README.md',
+              displayAlias: '项目说明文档',
+              isDir: false,
+              lifecycle: 'living',
+              role: 'input_spec',
+              size: 512,
+              frozenTampered: false,
+              hidden: false,
+              updatedAt: now,
+            },
+          ];
+        }
+        return {
+          projects: st.projects.map((p) =>
+            p.id === projectId
+              ? { ...p, rootDir: normRoot, bkDir: `${normRoot}_bk`, updatedAt: now }
+              : p
+          ),
+          files: [...otherFiles, ...nextProjectFiles],
+        };
+      });
+      get().showToast(
+        `已挂载目录 ${normRoot}（扫描 ${res.scannedFiles} 文件，忽略 ${res.ignoredEntries} 项，耗时 ${res.elapsedMs}ms）`
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`挂载失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  syncProjectShadowBk: async (projectId, message = '手动触发 _bk 影子备份') => {
+    const s = get();
+    const proj = s.projects.find((p) => p.id === projectId);
+    if (!proj) return { ok: false, error: '未找到目标项目' };
+    const rootDir = proj.rootDir || (proj.bkDir ? proj.bkDir.replace(/_bk$/, '') : `E:/Work/${proj.name}`);
+    try {
+      const res = await invokeSyncShadowBk(proj.code, proj.name, rootDir, message);
+      const now = new Date().toISOString();
+      set((st) => ({
+        projects: st.projects.map((p) =>
+          p.id === projectId
+            ? { ...p, bkDir: res.bkDir, lastBkCommit: res.lastCommitHash, updatedAt: now }
+            : p
+        ),
+        changeLogs: [
+          {
+            id: `cl-${Date.now()}`,
+            projectId,
+            fileRefId: 'bk-sync',
+            relPath: res.bkDir,
+            summary: `${message}（同步 ${res.syncedGitFiles} 文件，大文件清单 ${res.manifestLargeFiles} 项）`,
+            bkCommitHash: res.lastCommitHash,
+            source: 'manual',
+            createdAt: now,
+          },
+          ...st.changeLogs,
+        ],
+      }));
+      get().showToast(`已同步至 ${res.bkDir}（提交 ${res.lastCommitHash}）`);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`_bk 同步失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  resetDemoData: () => {
+    try {
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    const fresh = createSeedData();
+    set({
+      projects: fresh.projects,
+      selectedProjectId: fresh.projects[0]?.id ?? '',
+      files: fresh.files,
+      fileContents: {},
+      relations: fresh.relations,
+      selectedFileId: fresh.files.find((f) => !f.isDir)?.id ?? null,
+      changeQueue: fresh.changeQueue,
+      changeLogs: fresh.changeLogs,
+      todos: fresh.todos,
+      quickNotes: fresh.quickNotes,
+      undoStack: [],
+      redoStack: [],
+    });
+    get().showToast('已重置为初始工程示例数据');
   },
 
   selectFile: (id) => set({ selectedFileId: id }),
@@ -338,7 +511,8 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     if (exists) return { ok: false, error: `路径已存在：${norm.path}` };
 
     try {
-      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      const rootDir =
+        project.rootDir || (project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`);
       await invokeFsCreateDir(project.id, 'r-1', rootDir, norm.path);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -400,7 +574,8 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     if (exists) return { ok: false, error: `目标文件已存在，已阻止覆盖：${norm.path}` };
 
     try {
-      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      const rootDir =
+        project.rootDir || (project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`);
       await invokeFsCreateFile(project.id, 'r-1', rootDir, norm.path, content);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -453,6 +628,7 @@ export const useSloganStore = create<SloganState>((set, get) => ({
       undoStack: [...s.undoStack.slice(-29), snapshot],
       redoStack: [],
       files: newFiles,
+      fileContents: content ? { ...s.fileContents, [created.id]: content } : s.fileContents,
       selectedFileId: created.id,
       changeLogs: [
         {
@@ -518,7 +694,8 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     }
 
     try {
-      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      const rootDir =
+        project.rootDir || (project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`);
       await invokeFsRenameOrMove(project.id, rootDir, target.id, norm.path, forceFrozen);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -590,7 +767,8 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     }
 
     try {
-      const rootDir = project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`;
+      const rootDir =
+        project.rootDir || (project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`);
       await invokeFsDeleteToTrash(project.id, rootDir, target.id, forceFrozen);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -1010,3 +1188,21 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     }, 2800);
   },
 }));
+
+// Persist workspace edits cleanly across browser reloads (no-op when localStorage unavailable)
+useSloganStore.subscribe((state) => {
+  try {
+    const payload: PersistedWorkspace = {
+      projects: state.projects,
+      files: state.files,
+      relations: state.relations,
+      fileContents: state.fileContents,
+      todos: state.todos,
+      quickNotes: state.quickNotes,
+      changeLogs: state.changeLogs,
+    };
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    /* ignore storage quota or SSR/test environment */
+  }
+});

@@ -53,9 +53,11 @@ export function createSeedData(): SloganInitialData {
         description: '高精度采集卡硬件 + FPGA 逻辑 + 信号完整性论文实验',
         archetype: 'hardware_fpga',
         domainPacks: ['hardware_fpga', 'research_academic'],
+        rootDir: 'E:/Work/ADC_SignalChain_RevB',
         bkEnabled: true,
         bkDir: 'E:/Work/ADC_SignalChain_RevB_bk',
         bkLargeFileMb: 20,
+        lastBkCommit: 'a7f3c91',
         rootCount: 2,
         pendingChanges: 1,
         updatedAt: '2026-12-30T10:20:00Z',
@@ -67,6 +69,7 @@ export function createSeedData(): SloganInitialData {
         description: '低信噪比自适应滤波算法仿真与对比实验',
         archetype: 'software_ai',
         domainPacks: ['software_ai', 'research_academic'],
+        rootDir: 'E:/Work/DSP_Denoise_Lab',
         bkEnabled: true,
         bkDir: 'E:/Work/DSP_Denoise_Lab_bk',
         bkLargeFileMb: 20,
@@ -455,6 +458,168 @@ export async function invokeFsRenameOrMove(
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('fs_rename_or_move', { projectId, rootDir, fileRefId, newRelPath, forceFrozen });
   }
+}
+
+export interface FilePreviewResult {
+  relPath: string;
+  kind: 'text' | 'image' | 'binary';
+  sizeBytes: number;
+  truncated: boolean;
+  content: string;
+}
+
+export interface ShadowBkSyncResult {
+  bkDir: string;
+  syncedGitFiles: number;
+  manifestLargeFiles: number;
+  lastCommitHash: string;
+}
+
+export interface MountScanFrontendResult {
+  rootDir: string;
+  scannedFiles: number;
+  ignoredEntries: number;
+  elapsedMs: number;
+  files?: FileNodeDTO[];
+}
+
+export async function invokeMountAndScanDir(
+  projectCode: string,
+  projectName: string,
+  archetype: string,
+  rootDir: string
+): Promise<MountScanFrontendResult> {
+  const cleanDir = rootDir.trim();
+  if (!cleanDir) {
+    throw new Error('请输入有效的本地目录路径');
+  }
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const raw = await invoke<{
+      project_id: string;
+      root_id: string;
+      root_dir: string;
+      report: { scanned_files: number; ignored_entries: number; elapsed_ms: number };
+      files: Array<{
+        id: string;
+        project_id: string;
+        root_id: string;
+        rel_path: string;
+        is_dir: boolean;
+        display_alias?: string | null;
+        lifecycle: FileNodeDTO['lifecycle'];
+        role: FileNodeDTO['role'];
+        size: number;
+        frozen_tampered: boolean;
+        hidden: boolean;
+      }>;
+    }>('mount_and_scan_project_dir', {
+      projectCode,
+      projectName,
+      archetype,
+      rootDir: cleanDir,
+    });
+    const now = new Date().toISOString();
+    return {
+      rootDir: raw.root_dir,
+      scannedFiles: raw.report.scanned_files,
+      ignoredEntries: raw.report.ignored_entries,
+      elapsedMs: raw.report.elapsed_ms,
+      files: raw.files.map((f) => ({
+        id: f.id,
+        projectId: f.project_id,
+        rootId: f.root_id,
+        relPath: f.rel_path,
+        displayAlias: f.display_alias ?? undefined,
+        isDir: f.is_dir,
+        lifecycle: f.lifecycle,
+        role: f.role,
+        size: f.size,
+        frozenTampered: f.frozen_tampered,
+        hidden: f.hidden,
+        updatedAt: now,
+      })),
+    };
+  }
+
+  return {
+    rootDir: cleanDir.replace(/\\/g, '/'),
+    scannedFiles: 4,
+    ignoredEntries: 2,
+    elapsedMs: 12,
+  };
+}
+
+export async function invokeSyncShadowBk(
+  projectCode: string,
+  projectName: string,
+  rootDir: string,
+  commitMessage: string
+): Promise<ShadowBkSyncResult> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{
+      bk_dir: string;
+      synced_git_files: number;
+      manifest_large_files: number;
+      last_commit_hash?: string | null;
+    }>('sync_project_shadow_bk', {
+      projectCode,
+      projectName,
+      rootDir,
+      commitMessage,
+    });
+    return {
+      bkDir: res.bk_dir,
+      syncedGitFiles: res.synced_git_files,
+      manifestLargeFiles: res.manifest_large_files,
+      lastCommitHash: res.last_commit_hash || 'head',
+    };
+  }
+
+  const hash = Math.random().toString(16).slice(2, 9);
+  const norm = rootDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  return {
+    bkDir: `${norm}_bk`,
+    syncedGitFiles: 4,
+    manifestLargeFiles: 0,
+    lastCommitHash: hash,
+  };
+}
+
+export async function invokeReadFilePreview(
+  rootDir: string,
+  relPath: string,
+  fallbackContent?: string
+): Promise<FilePreviewResult> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{
+      rel_path: string;
+      kind: 'text' | 'image' | 'binary';
+      size_bytes: number;
+      truncated: boolean;
+      content: string;
+    }>('fs_read_preview', { rootDir, relPath });
+    return {
+      relPath: res.rel_path,
+      kind: res.kind,
+      sizeBytes: res.size_bytes,
+      truncated: res.truncated,
+      content: res.content,
+    };
+  }
+
+  const body =
+    fallbackContent ??
+    `# 文件预览：${relPath}\n\n挂载根目录：${rootDir}\n状态：浏览器沙箱预览（在 Tauri 桌面端将直接读取本地磁盘真实文件内容）`;
+  return {
+    relPath,
+    kind: /\.(png|jpe?g|webp|gif|bmp)$/i.test(relPath) ? 'image' : 'text',
+    sizeBytes: new Blob([body]).size,
+    truncated: false,
+    content: body,
+  };
 }
 
 export async function invokeFsDeleteToTrash(

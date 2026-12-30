@@ -18,6 +18,7 @@ import '@xyflow/react/dist/style.css';
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   Eye,
   EyeOff,
   FilePlus2,
@@ -26,6 +27,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  GitCommitHorizontal,
   HardDrive,
   Lock,
   Maximize2,
@@ -33,6 +35,7 @@ import {
   RotateCcw,
   RotateCw,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { useSloganStore, type FocusFilterMode } from '../../stores/useSloganStore';
 import {
@@ -260,6 +263,8 @@ const MindmapWorkspaceInner: React.FC = () => {
     setMindmapGroupBy,
     setFsSyncEnabled,
     setFocusFilter,
+    syncProjectShadowBk,
+    toggleCollapseNode,
     fsCreateDir,
     fsCreateFile,
     fsRenameOrMove,
@@ -288,6 +293,15 @@ const MindmapWorkspaceInner: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [fsError, setFsError] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    kind: 'root' | 'folder' | 'file';
+    relPath: string;
+    branchKey?: string;
+    fileId?: string;
+    isFrozen?: boolean;
+  } | null>(null);
 
   const project = projects.find((p) => p.id === selectedProjectId) ?? projects[0];
   const projectFiles = useMemo(
@@ -510,8 +524,49 @@ const MindmapWorkspaceInner: React.FC = () => {
     [setPreviewFileId]
   );
 
-  const openCreateBar = (mode: 'dir' | 'file') => {
+  const handleNodeContextMenu = useCallback(
+    (evt: React.MouseEvent, node: Node) => {
+      evt.preventDefault();
+      const x = Math.min(evt.clientX, window.innerWidth - 230);
+      const y = Math.min(evt.clientY, window.innerHeight - 280);
+      if (node.type === 'projectRoot') {
+        setContextMenu({ x, y, kind: 'root', relPath: '' });
+      } else if (node.type === 'folderBranch') {
+        const d = node.data as FolderBranchNodeData;
+        if (d.fileNode) selectFile(d.fileNode.id);
+        setContextMenu({
+          x,
+          y,
+          kind: 'folder',
+          relPath: d.isRoleBranch ? '' : d.relPath,
+          branchKey: d.branchKey,
+          fileId: d.fileNode?.id,
+          isFrozen: d.hasFrozenChild,
+        });
+      } else if (node.type === 'fileLeaf') {
+        const f = (node.data as FileLeafNodeData).file;
+        selectFile(f.id);
+        setContextMenu({
+          x,
+          y,
+          kind: 'file',
+          relPath: f.relPath,
+          fileId: f.id,
+          isFrozen: f.lifecycle === 'frozen',
+        });
+      }
+    },
+    [selectFile]
+  );
+
+  const openCreateBarAt = (mode: 'dir' | 'file', parentRel: string) => {
     setFsError(null);
+    setCreateParentPath(parentRel);
+    setCreateName('');
+    setCreateMode(mode);
+  };
+
+  const openCreateBar = (mode: 'dir' | 'file') => {
     const defaultParent = selectedNode
       ? selectedNode.isDir
         ? selectedNode.relPath
@@ -519,9 +574,7 @@ const MindmapWorkspaceInner: React.FC = () => {
         ? selectedNode.relPath.slice(0, selectedNode.relPath.lastIndexOf('/'))
         : ''
       : '';
-    setCreateParentPath(defaultParent);
-    setCreateName('');
-    setCreateMode(mode);
+    openCreateBarAt(mode, defaultParent);
   };
 
   const handleSubmitCreate = async (e: React.FormEvent) => {
@@ -685,6 +738,14 @@ const MindmapWorkspaceInner: React.FC = () => {
 
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <RaisedButton
+            onClick={() => syncProjectShadowBk(project.id, '导图触发 _bk 影子同步')}
+            data-testid="mindmap-sync-bk"
+            title="立即将当前工程同步并提交至 _bk 影子 Git 仓库"
+          >
+            <GitCommitHorizontal size={15} aria-hidden="true" />
+            <span>同步 _bk</span>
+          </RaisedButton>
+          <RaisedButton
             aria-label="居中适配思维导图"
             onClick={() => fitView({ padding: 0.16, duration: 240 })}
             data-testid="mindmap-fit-view"
@@ -826,8 +887,13 @@ const MindmapWorkspaceInner: React.FC = () => {
               edges={computedEdges}
               nodeTypes={NODE_TYPES}
               connectionMode={ConnectionMode.Loose}
-              onNodeClick={handleNodeClick}
+              onNodeClick={(e, n) => {
+                setContextMenu(null);
+                handleNodeClick(e, n);
+              }}
               onNodeDoubleClick={handleNodeDoubleClick}
+              onNodeContextMenu={handleNodeContextMenu}
+              onPaneClick={() => setContextMenu(null)}
               onNodeDrag={handleNodeDrag}
               onNodeDragStop={handleNodeDragStop}
               onConnect={handleConnect}
@@ -1115,6 +1181,165 @@ const MindmapWorkspaceInner: React.FC = () => {
           </SoftCard>
         </aside>
       </div>
+
+      {/* Right-Click Context Menu for Mindmap Nodes */}
+      {contextMenu && (
+        <div
+          role="menu"
+          aria-label="导图节点快捷菜单"
+          data-testid="mindmap-context-menu"
+          className="neu-card"
+          style={{
+            position: 'fixed',
+            left: contextMenu.x,
+            top: contextMenu.y,
+            zIndex: 60,
+            padding: 10,
+            width: 214,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div
+            className="font-mono-tech"
+            style={{
+              fontSize: 11,
+              color: 'var(--text-secondary)',
+              padding: '2px 6px 6px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {contextMenu.relPath || project.name}
+          </div>
+
+          {(contextMenu.kind === 'root' || contextMenu.kind === 'folder') && fsSyncEnabled && (
+            <>
+              <RaisedButton
+                role="menuitem"
+                data-testid="ctx-new-folder"
+                style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+                onClick={() => {
+                  const p = contextMenu.relPath;
+                  setContextMenu(null);
+                  openCreateBarAt('dir', p);
+                }}
+              >
+                <FolderPlus size={14} aria-hidden="true" />
+                <span>在此新建文件夹</span>
+              </RaisedButton>
+              <RaisedButton
+                role="menuitem"
+                data-testid="ctx-new-file"
+                style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+                onClick={() => {
+                  const p = contextMenu.relPath;
+                  setContextMenu(null);
+                  openCreateBarAt('file', p);
+                }}
+              >
+                <FilePlus2 size={14} aria-hidden="true" />
+                <span>在此新建文件</span>
+              </RaisedButton>
+            </>
+          )}
+
+          {contextMenu.kind === 'folder' && contextMenu.branchKey && (
+            <RaisedButton
+              role="menuitem"
+              style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+              onClick={() => {
+                toggleCollapseNode(contextMenu.branchKey!);
+                setContextMenu(null);
+              }}
+            >
+              <ChevronRight size={14} aria-hidden="true" />
+              <span>折叠 / 展开分支</span>
+            </RaisedButton>
+          )}
+
+          {contextMenu.kind === 'file' && contextMenu.fileId && (
+            <>
+              <RaisedButton
+                role="menuitem"
+                data-testid="ctx-quick-preview"
+                style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+                onClick={() => {
+                  setPreviewFileId(contextMenu.fileId!);
+                  setContextMenu(null);
+                }}
+              >
+                <Eye size={14} aria-hidden="true" />
+                <span>空格快览文件</span>
+              </RaisedButton>
+              <RaisedButton
+                role="menuitem"
+                data-testid="ctx-toggle-frozen"
+                style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+                onClick={() => {
+                  updateFileMeta(contextMenu.fileId!, {
+                    lifecycle: contextMenu.isFrozen ? 'living' : 'frozen',
+                  });
+                  showToast(contextMenu.isFrozen ? '已解除定稿基线锁（转为活文件）' : '已锁定为定稿基线（防移动/删除）');
+                  setContextMenu(null);
+                }}
+              >
+                {contextMenu.isFrozen ? <Unlock size={14} aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />}
+                <span>{contextMenu.isFrozen ? '解除定稿基线锁' : '设为定稿基线锁'}</span>
+              </RaisedButton>
+            </>
+          )}
+
+          {contextMenu.relPath && (
+            <RaisedButton
+              role="menuitem"
+              style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+              onClick={() => {
+                navigator.clipboard?.writeText(contextMenu.relPath).catch(() => {});
+                showToast(`已复制相对路径：${contextMenu.relPath}`);
+                setContextMenu(null);
+              }}
+            >
+              <Copy size={14} aria-hidden="true" />
+              <span>复制相对路径</span>
+            </RaisedButton>
+          )}
+
+          {contextMenu.kind === 'root' && (
+            <RaisedButton
+              role="menuitem"
+              style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+              onClick={() => {
+                syncProjectShadowBk(project.id, '导图右键触发 _bk 同步');
+                setContextMenu(null);
+              }}
+            >
+              <GitCommitHorizontal size={14} aria-hidden="true" />
+              <span>同步 _bk 影子备份</span>
+            </RaisedButton>
+          )}
+
+          {contextMenu.fileId && fsSyncEnabled && (
+            <RaisedButton
+              role="menuitem"
+              variant="danger"
+              data-testid="ctx-delete-trash"
+              style={{ justifyContent: 'flex-start', padding: '7px 10px', fontSize: 13 }}
+              onClick={async () => {
+                const targetId = contextMenu.fileId!;
+                setContextMenu(null);
+                const res = await fsDeleteToTrash(targetId, false);
+                if (!res.ok) setFsError(res.error ?? '删除失败');
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>移入系统回收站</span>
+            </RaisedButton>
+          )}
+        </div>
+      )}
     </div>
   );
 };
