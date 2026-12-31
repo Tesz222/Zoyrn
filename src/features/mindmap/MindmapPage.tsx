@@ -152,7 +152,7 @@ const FolderBranchNode: React.FC<NodeProps> = ({ data }) => {
             e.stopPropagation();
             toggleCollapseNode(d.branchKey);
           }}
-          style={{ padding: '4px 7px', borderRadius: 10, fontSize: 11 }}
+          style={{ padding: '2px 6px', borderRadius: 4, fontSize: 11 }}
         >
           {d.collapsed ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
           <span className="tabular-nums">{d.childCount}</span>
@@ -903,7 +903,7 @@ const MindmapWorkspaceInner: React.FC = () => {
               maxZoom={1.8}
               proOptions={{ hideAttribution: true }}
             >
-              <Background variant={BackgroundVariant.Dots} gap={22} size={1.3} color="#b8bcc2" />
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.1} color="#d6d4cf" />
               <Controls showInteractive={false} />
               <MiniMap
                 ariaLabel="导图缩略导航"
@@ -911,10 +911,10 @@ const MindmapWorkspaceInner: React.FC = () => {
                 zoomable
                 nodeColor={(n) =>
                   n.type === 'projectRoot'
-                    ? '#6d5dfc'
+                    ? '#2eaadc'
                     : n.type === 'folderBranch'
-                    ? '#8a95a8'
-                    : '#b8bcc2'
+                    ? '#9b9993'
+                    : '#d6d4cf'
                 }
               />
             </ReactFlow>
@@ -968,10 +968,9 @@ const MindmapWorkspaceInner: React.FC = () => {
 
                 {/* Direct Filesystem Operations Section */}
                 <div
+                  className="notion-callout"
                   style={{
                     padding: 12,
-                    borderRadius: 16,
-                    boxShadow: 'var(--shadow-recessed-sm)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 10,
@@ -1188,17 +1187,17 @@ const MindmapWorkspaceInner: React.FC = () => {
           role="menu"
           aria-label="导图节点快捷菜单"
           data-testid="mindmap-context-menu"
-          className="neu-card"
+          className="notion-popover"
           style={{
             position: 'fixed',
             left: contextMenu.x,
             top: contextMenu.y,
             zIndex: 60,
-            padding: 10,
-            width: 214,
+            padding: 6,
+            width: 210,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 2,
           }}
         >
           <div

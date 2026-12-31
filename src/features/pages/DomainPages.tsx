@@ -26,7 +26,7 @@ function renderOfflineMarkdown(md: string): string {
       lang && hljs.getLanguage(lang)
         ? hljs.highlight(text, { language: lang }).value
         : hljs.highlightAuto(text).value;
-    return `<pre class="font-mono-tech" style="padding:14px;border-radius:16px;box-shadow:var(--shadow-recessed-sm);overflow:auto"><code>${highlighted}</code></pre>`;
+    return `<pre class="font-mono-tech" style="padding:12px;border-radius:4px;background:var(--surface-paper);border:1px solid var(--color-hairline);overflow:auto"><code>${highlighted}</code></pre>`;
   };
   const rawHtml = marked.parse(withMath, { renderer, async: false }) as string;
   return sanitizeRenderedHtml(rawHtml);
@@ -69,7 +69,7 @@ export const KnowledgePage: React.FC = () => {
             />
             <div
               aria-label="离线富文本预览"
-              style={{ padding: 16, borderRadius: 16, boxShadow: 'var(--shadow-recessed-sm)' }}
+              style={{ padding: 14, borderRadius: 4, background: 'var(--surface-paper)', border: '1px solid var(--color-hairline)' }}
               dangerouslySetInnerHTML={{ __html: html }}
             />
           </>
@@ -375,10 +375,12 @@ export const AgentPage: React.FC = () => {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 12,
-              padding: '10px 14px',
-              borderRadius: 16,
-              boxShadow: 'var(--shadow-recessed-sm)',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: '8px 12px',
+              borderRadius: 4,
+              border: '1px solid var(--color-hairline)',
+              background: 'var(--surface-paper)',
             }}
           >
             <span className="neu-pill font-mono-tech">{a.toolName}</span>

@@ -99,7 +99,8 @@ export const GlobalOverlays: React.FC = () => {
           onClick={() => setSearchOpen(false)}
         >
           <SoftCard
-            style={{ width: 'min(640px, 100%)', display: 'flex', flexDirection: 'column', gap: 16 }}
+            className="notion-popover"
+            style={{ width: 'min(640px, 100%)', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -155,7 +156,7 @@ export const GlobalOverlays: React.FC = () => {
             zIndex: 45,
           }}
         >
-          <SoftCard style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <SoftCard className="notion-popover" style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
@@ -194,9 +195,10 @@ export const GlobalOverlays: React.FC = () => {
               style={{
                 flex: 1,
                 overflow: 'auto',
-                padding: 16,
-                borderRadius: 16,
-                boxShadow: 'var(--shadow-recessed-sm)',
+                padding: 14,
+                borderRadius: 4,
+                background: 'var(--surface-paper)',
+                border: '1px solid var(--color-hairline)',
                 whiteSpace: 'pre-wrap',
                 fontSize: 13,
               }}
@@ -215,7 +217,7 @@ export const GlobalOverlays: React.FC = () => {
           data-testid="change-queue-drawer"
           style={{ position: 'fixed', top: 72, right: 24, width: 'min(480px, 92vw)', zIndex: 42 }}
         >
-          <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <SoftCard className="notion-popover" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <GitCommitHorizontal size={18} aria-hidden="true" />
@@ -235,9 +237,10 @@ export const GlobalOverlays: React.FC = () => {
                     className="font-mono-tech"
                     style={{
                       margin: 0,
-                      padding: 12,
-                      borderRadius: 14,
-                      boxShadow: 'var(--shadow-recessed-sm)',
+                      padding: 10,
+                      borderRadius: 4,
+                      background: 'var(--surface-paper)',
+                      border: '1px solid var(--color-hairline)',
                       fontSize: 12,
                       whiteSpace: 'pre-wrap',
                     }}
@@ -271,19 +274,20 @@ export const GlobalOverlays: React.FC = () => {
           variant="primary"
           aria-label="展开智能体控制小窗"
           data-testid="agent-dock-fab"
+          className="notion-popover"
           onClick={() => setAgentDockOpen(true)}
-          style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 40, borderRadius: 999, padding: '12px 18px' }}
+          style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 40, borderRadius: 4, padding: '8px 14px' }}
         >
-          <Bot size={17} aria-hidden="true" />
+          <Bot size={16} aria-hidden="true" />
           <span>Agent 小窗</span>
         </RaisedButton>
       ) : (
         <aside
           aria-label="智能体控制小窗"
           data-testid="agent-dock-panel"
-          style={{ position: 'fixed', right: 24, bottom: 24, width: 380, maxWidth: '92vw', zIndex: 44 }}
+          style={{ position: 'fixed', right: 20, bottom: 20, width: 372, maxWidth: '92vw', zIndex: 44 }}
         >
-          <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <SoftCard className="notion-popover" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
                 <Bot size={18} style={{ color: 'var(--color-blurple)' }} aria-hidden="true" />
@@ -332,7 +336,8 @@ export const GlobalOverlays: React.FC = () => {
                   <div
                     key={p.id}
                     data-testid="agent-proposal-card"
-                    style={{ padding: 12, borderRadius: 16, boxShadow: 'var(--shadow-recessed-sm)', display: 'flex', flexDirection: 'column', gap: 8 }}
+                    className="notion-callout"
+                    style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}
                   >
                     <strong style={{ fontSize: 13 }}>{p.title}</strong>
                     <div style={{ fontSize: 13 }}>{p.payload}</div>
@@ -356,7 +361,7 @@ export const GlobalOverlays: React.FC = () => {
           style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.28)', display: 'grid', placeItems: 'center', zIndex: 55 }}
           onClick={() => setShortcutHelpOpen(false)}
         >
-          <SoftCard style={{ width: 'min(480px, 92vw)' }} onClick={(e) => e.stopPropagation()}>
+          <SoftCard className="notion-popover" style={{ width: 'min(480px, 92vw)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 style={{ margin: 0, fontSize: 18 }}>快捷键速查</h2>
               <RaisedButton onClick={() => setShortcutHelpOpen(false)}>关闭</RaisedButton>
@@ -374,9 +379,9 @@ export const GlobalOverlays: React.FC = () => {
       )}
 
       {/* Accessible Live Toast */}
-      <div aria-live="polite" style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 60 }}>
+      <div aria-live="polite" style={{ position: 'fixed', left: '50%', bottom: 20, transform: 'translateX(-50%)', zIndex: 60 }}>
         {toastMessage && (
-          <div className="neu-card" style={{ padding: '10px 20px', borderRadius: 999, fontWeight: 500 }}>
+          <div className="notion-popover" style={{ padding: '8px 16px', fontSize: 13, fontWeight: 500 }}>
             {toastMessage}
           </div>
         )}

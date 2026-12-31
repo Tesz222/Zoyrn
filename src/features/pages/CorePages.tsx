@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, FolderPlus, FolderSync, GitCommitHorizontal, Plus, ArrowRight, RotateCcw } from 'lucide-react';
+import { Check, FolderPlus, FolderSync, GitCommitHorizontal, GripVertical, Plus, ArrowRight, RotateCcw } from 'lucide-react';
 import { NAV_LABELS, useSloganStore } from '../../stores/useSloganStore';
 import { RaisedButton, RecessedInput, SoftCard, SoftToggle } from '../../components/Neumorphic';
 import type { PrimaryNavId, QuickNoteDTO } from '../../types/slogan';
@@ -14,11 +14,11 @@ export const TodosPage: React.FC = () => {
   );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
-      <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>待办任务</h1>
-          <div style={{ display: 'flex', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 708 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--color-hairline)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em' }}>待办任务</h1>
+          <div style={{ display: 'flex', gap: 4 }}>
             {(['all', 'pending', 'done'] as const).map((f) => (
               <RaisedButton key={f} active={filter === f} onClick={() => setFilter(f)}>
                 {f === 'all' ? '全部' : f === 'pending' ? '未完成' : '已完成'}
@@ -33,7 +33,7 @@ export const TodosPage: React.FC = () => {
             addTodo(title);
             setTitle('');
           }}
-          style={{ display: 'flex', gap: 12 }}
+          style={{ display: 'flex', gap: 8 }}
         >
           <RecessedInput
             aria-label="新建待办标题"
@@ -42,45 +42,51 @@ export const TodosPage: React.FC = () => {
             onChange={(e) => setTitle(e.target.value)}
           />
           <RaisedButton type="submit" variant="primary" style={{ whiteSpace: 'nowrap' }}>
-            <Plus size={16} aria-hidden="true" />
+            <Plus size={15} aria-hidden="true" />
             <span>添加待办</span>
           </RaisedButton>
         </form>
-      </SoftCard>
+      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {filtered.map((t) => {
           const proj = projects.find((p) => p.id === t.projectId);
           return (
-            <SoftCard
+            <div
               key={t.id}
+              className="notion-block-row"
               style={{
-                padding: '16px 24px',
-                marginLeft: t.parentId ? 32 : 0,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 16,
+                marginLeft: t.parentId ? 28 : 0,
               }}
             >
+              <span className="notion-drag-handle" aria-hidden="true">
+                <GripVertical size={14} />
+              </span>
               <RaisedButton
                 aria-label={t.done ? `取消完成：${t.title}` : `完成待办：${t.title}`}
                 active={t.done}
                 onClick={() => toggleTodoDone(t.id)}
-                style={{ padding: 8, borderRadius: 12 }}
+                style={{
+                  padding: 4,
+                  width: 22,
+                  height: 22,
+                  borderRadius: 4,
+                  border: '1px solid var(--color-hairline)',
+                }}
               >
-                <Check size={15} aria-hidden="true" />
+                <Check size={13} aria-hidden="true" />
               </RaisedButton>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
                   style={{
-                    fontWeight: 500,
+                    fontWeight: 400,
                     textDecoration: t.done ? 'line-through' : 'none',
                     color: t.done ? 'var(--text-secondary)' : 'var(--text-primary)',
                   }}
                 >
                   {t.title}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 8, marginTop: 2, flexWrap: 'wrap', alignItems: 'center' }}>
                   {proj && <span className="font-mono-tech">{proj.code}</span>}
                   {t.dueDate && <span className="tabular-nums">截止 {t.dueDate}</span>}
                   {t.fileRelPath && (
@@ -99,7 +105,7 @@ export const TodosPage: React.FC = () => {
                 </div>
               </div>
               <span className="neu-pill tabular-nums">P{t.priority}</span>
-            </SoftCard>
+            </div>
           );
         })}
       </div>
@@ -401,15 +407,15 @@ export const SettingsPage: React.FC = () => {
           <div>
             <div style={{ fontWeight: 500 }}>外观主题</div>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              默认浅色新拟物派（#e0e5ec），切换暗色自动使用低噪扁平深色模式
+              默认 Notion 极简米纸风（#f7f6f3 纸面 · 1px 细线 · 零重阴影），可随时切换暗色纸面模式
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
             <RaisedButton active={theme === 'light'} onClick={() => setTheme('light')}>
-              浅色新拟物
+              浅色米纸 (Notion)
             </RaisedButton>
             <RaisedButton active={theme === 'dark'} onClick={() => setTheme('dark')}>
-              暗色扁平
+              暗色纸面
             </RaisedButton>
           </div>
         </div>

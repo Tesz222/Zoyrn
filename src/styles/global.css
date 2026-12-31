@@ -12,7 +12,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--surface-base);
+  background-color: var(--surface-white-page);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: var(--text-body);
@@ -32,7 +32,7 @@ select {
 
 :focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .skip-link {
@@ -40,11 +40,12 @@ select {
   left: -9999px;
   top: 8px;
   z-index: 100;
-  padding: 8px 16px;
+  padding: 6px 12px;
   border-radius: var(--radius-buttons);
-  background: var(--surface-raised);
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
   color: var(--color-blurple-text);
-  box-shadow: var(--shadow-raised-sm);
+  box-shadow: var(--shadow-popover);
   text-decoration: none;
   font-weight: 500;
 }
@@ -61,70 +62,100 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-/* Neumorphic Core Component Classes */
+/* Notion Surface & Component System (Flat, 1px hairline, 4px radius, 150ms color-only hover) */
 .neu-card {
-  background: var(--surface-raised);
-  border: none;
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
   border-radius: var(--radius-cards);
-  box-shadow: var(--shadow-raised);
-  padding: var(--spacing-24);
-  transition: box-shadow 200ms ease-out, transform 200ms ease-out;
+  box-shadow: none;
+  padding: var(--spacing-16);
+}
+.neu-card.clickable {
+  transition: background-color 150ms ease;
 }
 .neu-card.clickable:hover {
-  box-shadow: var(--shadow-hover);
-  transform: translateY(-2px);
+  background: var(--surface-paper);
 }
 
+.notion-popover {
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-cards);
+  box-shadow: var(--shadow-popover);
+}
+
+.notion-callout {
+  background: var(--color-hover-grey);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-cards);
+  padding: 12px 16px;
+}
+
+/* Notion Ghost / Outline Button — zero translate, zero scale, 150ms bg transition */
 .neu-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  background: var(--surface-raised);
-  border: none;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--radius-buttons);
-  box-shadow: var(--shadow-raised-sm);
-  padding: 10px 16px;
-  font-size: var(--text-body);
+  box-shadow: none;
+  padding: 5px 10px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--text-primary);
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
-  transition: box-shadow 200ms ease-out;
 }
 .neu-btn:hover:not(:disabled) {
-  box-shadow: var(--shadow-hover);
+  background: var(--color-hover-grey);
+  transition: background-color 150ms ease;
 }
-.neu-btn:active:not(:disabled),
+.neu-btn:active:not(:disabled) {
+  background: var(--color-active-grey);
+}
 .neu-btn[aria-pressed='true'],
 .neu-btn.active {
-  box-shadow: var(--shadow-pressed);
-  color: var(--color-blurple-text);
+  background: var(--color-hover-grey);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 .neu-btn.primary {
+  background: var(--surface-paper);
+  border-color: var(--color-hairline);
   color: var(--color-blurple-text);
+}
+.neu-btn.primary:hover:not(:disabled) {
+  background: var(--color-hover-grey);
 }
 .neu-btn.danger {
   color: var(--color-coral-text);
 }
+.neu-btn.danger:hover:not(:disabled) {
+  background: rgba(235, 87, 87, 0.08);
+}
 .neu-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
+/* Notion Inline / Clean Input */
 .neu-input,
 .neu-select,
 .neu-textarea {
   width: 100%;
-  background: var(--surface-base);
-  border: none;
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
   border-radius: var(--radius-inputs);
-  box-shadow: var(--shadow-recessed-sm);
-  padding: 12px 16px;
+  box-shadow: none;
+  padding: 6px 10px;
   color: var(--text-primary);
   font-size: var(--text-body);
-  transition: box-shadow 200ms ease-out;
+  line-height: 1.5;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 .neu-input::placeholder,
 .neu-textarea::placeholder {
@@ -134,64 +165,98 @@ select {
 .neu-select:focus,
 .neu-textarea:focus {
   outline: none;
-  box-shadow: var(--shadow-input-focus);
+  border-color: var(--color-link-blue);
 }
 
+/* Notion Pill Tag */
 .neu-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
+  gap: 4px;
+  padding: 2px 8px;
   border-radius: var(--radius-pills);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-recessed-sm);
+  background: var(--color-hover-grey);
+  border: none;
+  box-shadow: none;
   font-size: var(--text-label);
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
+/* Notion Block Row with signature hover drag handle */
+.notion-block-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-cards);
+  background: transparent;
+  transition: background-color 150ms ease;
+}
+.notion-block-row:hover {
+  background: var(--color-hover-grey);
+}
+.notion-drag-handle {
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 150ms ease;
+}
+.notion-block-row:hover .notion-drag-handle,
+.notion-block-row:focus-within .notion-drag-handle {
+  opacity: 1;
+}
+
+/* Notion Compact Toggle */
 .neu-toggle-track {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 56px;
-  height: 32px;
-  padding: 4px;
-  border: none;
-  border-radius: var(--radius-buttons);
-  background: var(--surface-base);
-  box-shadow: var(--shadow-recessed-sm);
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 999px;
+  background: var(--color-hover-grey);
   cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.neu-toggle-track[aria-checked='true'] {
+  background: var(--color-link-blue);
+  border-color: var(--color-link-blue);
 }
 .neu-toggle-knob {
-  width: 24px;
-  height: 24px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised-sm);
+  background: #ffffff;
   transform: translateX(0);
-  transition: transform 200ms ease-out, background-color 200ms ease-out;
+  transition: transform 150ms ease;
 }
 .neu-toggle-track[aria-checked='true'] .neu-toggle-knob {
-  transform: translateX(24px);
-  background: var(--color-blurple);
+  transform: translateX(16px);
 }
 
-/* App Shell & Responsive Grids (Handles Windows 125%-150% DPI cleanly) */
+/* App Shell — Notion 240px Paper Sidebar + Clean White Document Main */
 .app-shell {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 236px minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
-  background: var(--surface-base);
+  background: var(--surface-white-page);
 }
 .app-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 14px;
-  background: var(--surface-base);
+  gap: 6px;
+  padding: 12px 10px;
+  background: var(--surface-paper);
+  border-right: 1px solid var(--color-hairline);
   overflow-y: auto;
 }
 .app-main-wrap {
@@ -199,50 +264,57 @@ select {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 16px 20px 16px 8px;
-  gap: 14px;
+  background: var(--surface-white-page);
 }
 .app-topbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 6px;
   flex: none;
+  min-height: 46px;
+  padding: 6px 20px;
+  background: var(--surface-white-page);
+  border-bottom: 1px solid var(--color-hairline);
 }
 .app-content {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px 18px 96px 14px;
+  padding: 20px 28px 80px;
+  background: var(--surface-white-page);
 }
 
 .nav-item-btn {
   width: 100%;
   justify-content: flex-start;
-  padding: 10px 14px;
+  padding: 6px 8px;
+  font-size: 14px;
   font-weight: 500;
+  border: none;
+  border-radius: var(--radius-buttons);
 }
 
 .responsive-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 8px;
   align-items: center;
 }
 
 .responsive-stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(156px, 1fr));
+  gap: 12px;
 }
 
 .mindmap-workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 16px;
   flex: 1;
-  min-height: 460px;
+  min-height: 520px;
   align-items: start;
 }
 
@@ -251,106 +323,101 @@ select {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
   min-height: 540px;
+  background: var(--surface-paper);
 }
 
 .mindmap-flow-stage {
   position: relative;
   width: 100%;
   height: 520px;
-  border-radius: 18px;
-  background: var(--surface-base);
-  box-shadow: var(--shadow-recessed-sm);
+  border-radius: var(--radius-cards);
+  background: var(--surface-paper);
+  border: 1px solid var(--color-hairline);
   overflow: hidden;
 }
 
 .mindmap-flow-node {
-  border-radius: 16px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised-sm);
+  border-radius: var(--radius-cards);
+  background: var(--surface-white-page);
+  border: 1px solid var(--color-hairline);
+  box-shadow: none;
   color: var(--text-primary);
-  padding: 12px 14px;
-  transition: box-shadow 180ms ease-out, opacity 180ms ease-out;
+  padding: 10px 12px;
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
   user-select: none;
 }
-
-.mindmap-flow-node.selected {
-  box-shadow: var(--shadow-pressed);
+.mindmap-flow-node:hover {
+  background: var(--color-hover-grey);
 }
-
+.mindmap-flow-node.selected {
+  border-color: var(--color-link-blue);
+  background: var(--surface-white-page);
+}
 .mindmap-flow-node.drop-target {
-  box-shadow: 0 0 0 3px var(--color-blurple), var(--shadow-raised-sm);
+  border: 2px solid var(--color-link-blue);
+  background: var(--color-hover-grey);
 }
 
 .mindmap-flow-handle {
-  width: 9px !important;
-  height: 9px !important;
-  background: var(--color-blurple) !important;
-  border: 2px solid var(--surface-raised) !important;
+  width: 8px !important;
+  height: 8px !important;
+  background: var(--color-link-blue) !important;
+  border: 1.5px solid var(--surface-white-page) !important;
 }
 
 .react-flow__controls {
-  box-shadow: var(--shadow-raised-sm) !important;
-  border-radius: 14px !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-cards) !important;
   overflow: hidden;
-  border: none !important;
+  border: 1px solid var(--color-hairline) !important;
 }
 
 .react-flow__controls-button {
-  background: var(--surface-raised) !important;
+  background: var(--surface-white-page) !important;
   color: var(--text-primary) !important;
-  border: none !important;
+  border-bottom: 1px solid var(--color-hairline) !important;
 }
 
 .react-flow__controls-button:hover {
-  background: var(--surface-base) !important;
-  color: var(--color-blurple-text) !important;
+  background: var(--color-hover-grey) !important;
+  color: var(--text-primary) !important;
 }
 
 .react-flow__minimap {
-  background: var(--surface-base) !important;
-  border-radius: 14px !important;
-  box-shadow: var(--shadow-raised-sm) !important;
+  background: var(--surface-white-page) !important;
+  border-radius: var(--radius-cards) !important;
+  border: 1px solid var(--color-hairline) !important;
+  box-shadow: none !important;
 }
 
 .react-flow__attribution {
   display: none !important;
 }
 
-.mindmap-branches-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 20px;
-  align-items: center;
-  padding: 12px 4px;
-}
-
-.mindmap-branches-right {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 20px;
-  align-items: center;
-  padding: 12px 4px;
-}
-
 .knowledge-grid {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 240px;
-  gap: 20px;
+  grid-template-columns: 210px minmax(0, 1fr) 232px;
+  gap: 16px;
   min-height: 520px;
 }
 
 .lan-host-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: 8px 12px;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  border-radius: 16px;
-  box-shadow: var(--shadow-recessed-sm);
+  padding: 8px 12px;
+  border-radius: var(--radius-cards);
+  border: 1px solid var(--color-hairline);
+  background: var(--surface-white-page);
+  transition: background-color 150ms ease;
+}
+.lan-host-row:hover {
+  background: var(--color-hover-grey);
 }
 
 @media (max-width: 1180px) {
@@ -369,11 +436,10 @@ select {
 
 @media (max-width: 960px) {
   .app-shell {
-    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-columns: 200px minmax(0, 1fr);
   }
-  .mindmap-branches-split,
-  .mindmap-branches-right {
-    grid-template-columns: minmax(0, 1fr);
+  .app-content {
+    padding: 16px 16px 80px;
   }
 }
 

@@ -45,31 +45,32 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside className="app-sidebar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 6px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 6px 8px' }}>
         <div
           style={{
-            width: 38,
-            height: 38,
-            borderRadius: 14,
-            background: 'var(--surface-raised)',
-            boxShadow: 'var(--shadow-raised-sm)',
+            width: 28,
+            height: 28,
+            borderRadius: 4,
+            background: 'var(--surface-white-page)',
+            border: '1px solid var(--color-hairline)',
             display: 'grid',
             placeItems: 'center',
-            color: 'var(--color-blurple-text)',
+            color: 'var(--text-primary)',
             fontWeight: 600,
-            fontSize: 17,
+            fontSize: 14,
+            flexShrink: 0,
           }}
           aria-hidden="true"
         >
           S
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: 16, lineHeight: 1.2 }}>Slogan</div>
+          <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.25 }}>Slogan</div>
           <div style={{ fontSize: 11, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>工程画布与变更大脑</div>
         </div>
       </div>
 
-      <nav aria-label="主导航" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <nav aria-label="主导航" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {visiblePrimary.map((id, idx) => (
           <RaisedButton
             key={id}
@@ -90,7 +91,7 @@ export const Sidebar: React.FC = () => {
         ))}
       </nav>
 
-      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 12 }}>
+      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 10, borderTop: '1px solid var(--color-hairline)' }}>
         <RaisedButton
           className="nav-item-btn"
           active={activeRoute === 'desk'}
@@ -126,10 +127,10 @@ export const Sidebar: React.FC = () => {
             <span>设置</span>
           </RaisedButton>
           <RaisedButton
-            aria-label={theme === 'light' ? '切换暗色模式' : '切换浅色新拟物模式'}
+            aria-label={theme === 'light' ? '切换暗色模式' : '切换浅色米纸模式'}
             data-testid="theme-toggle-btn"
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-            style={{ padding: '10px 12px' }}
+            style={{ padding: '6px 8px' }}
           >
             {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
           </RaisedButton>

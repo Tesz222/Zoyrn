@@ -20,11 +20,11 @@ export const RELATION_LABELS: Record<RelationType, string> = {
 };
 
 export const RELATION_COLORS: Record<RelationType, string> = {
-  references: '#4334c9',
-  produces: '#1d4ed8',
-  verifies: '#0b5e57',
-  supersedes: '#92400e',
-  resolves: '#b41d2b',
+  references: '#0b6e99',
+  produces: '#2b5998',
+  verifies: '#0f6d52',
+  supersedes: '#8f4f08',
+  resolves: '#b83232',
 };
 
 export const ROLE_LABELS: Record<FileRole, string> = {
@@ -391,8 +391,8 @@ export function buildMindmapGraph(input: BuildMindmapGraphInput): {
       targetHandle: side === 'left' ? 'right-in' : 'left-in',
       type: 'default',
       style: {
-        stroke: '#8a95a8',
-        strokeWidth: depth === 1 ? 2.4 : 1.8,
+        stroke: '#b8b6b0',
+        strokeWidth: depth === 1 ? 1.8 : 1.4,
       },
     });
 
@@ -446,7 +446,7 @@ export function buildMindmapGraph(input: BuildMindmapGraphInput): {
     const src = visibleFileNodeIds.get(r.sourceRefId);
     const tgt = visibleFileNodeIds.get(r.targetRefId);
     if (!src || !tgt) return;
-    const color = RELATION_COLORS[r.relationType] || '#6d5dfc';
+    const color = RELATION_COLORS[r.relationType] || '#0b6e99';
     edges.push({
       id: `rel:${r.id}`,
       source: src.flowId,
@@ -459,14 +459,14 @@ export function buildMindmapGraph(input: BuildMindmapGraphInput): {
       labelStyle: {
         fill: color,
         fontSize: 11,
-        fontWeight: 600,
+        fontWeight: 500,
       },
       labelBgStyle: {
-        fill: '#e0e5ec',
-        fillOpacity: 0.94,
+        fill: '#ffffff',
+        fillOpacity: 0.96,
       },
       labelBgPadding: [6, 3],
-      labelBgBorderRadius: 999,
+      labelBgBorderRadius: 4,
       markerEnd: {
         type: MarkerType.ArrowClosed,
         color,
