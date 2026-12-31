@@ -634,6 +634,125 @@ export async function invokeFsDeleteToTrash(
   }
 }
 
+export interface ScannedLibraryDTO {
+  relPath: string;
+  code: string;
+  title: string;
+  category: LibraryItemDTO['category'];
+  tags: string[];
+}
+
+export interface ScannedKnowledgeDTO {
+  relPath: string;
+  title: string;
+  content: string;
+}
+
+export function inferLibraryMetaFromFilename(filename: string): {
+  code: string;
+  title: string;
+  category: LibraryItemDTO['category'];
+  tags: string[];
+} {
+  const clean = filename.replace(/\\/g, '/');
+  const base = clean.split('/').pop() || clean;
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+  const lower = clean.toLowerCase();
+
+  let category: LibraryItemDTO['category'] = 'component_datasheet';
+  if (/paper|ieee|arxiv|论文/.test(lower)) category = 'research_paper';
+  else if (/ipc|iec|iso|gb[-_]?|标准/.test(lower)) category = 'standard_spec';
+  else if (/guide|spec_norm|规范/.test(lower)) category = 'internal_guideline';
+  else if (/api|sdk|manual/.test(lower) || ext === 'md') category = 'tool_api_doc';
+
+  const tokenWithDigit = stem
+    .split(/[_\-\s]+/)
+    .find((t) => t.length >= 3 && /\d/.test(t));
+  const code = tokenWithDigit ? tokenWithDigit.toUpperCase() : 'REF-AUTO';
+
+  const tags: string[] = [];
+  if (ext) tags.push(ext.toUpperCase());
+  const slash = clean.indexOf('/');
+  if (slash > 0) tags.push(clean.slice(0, slash));
+
+  return {
+    code,
+    title: stem.replace(/_/g, ' '),
+    category,
+    tags,
+  };
+}
+
+export async function invokeMigrateWorkspaceDir(
+  oldDir: string,
+  newDir: string
+): Promise<{ movedFiles: number; skippedExisting: number }> {
+  const cleanNew = newDir.trim();
+  if (!cleanNew) throw new Error('新目录路径不能为空');
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{ moved_files: number; skipped_existing: number }>(
+      'migrate_workspace_dir',
+      { oldDir, newDir: cleanNew }
+    );
+    return { movedFiles: res.moved_files, skippedExisting: res.skipped_existing };
+  }
+  return { movedFiles: 3, skippedExisting: 0 };
+}
+
+export async function invokeScanLibraryDir(dir: string): Promise<ScannedLibraryDTO[]> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<
+      Array<{ rel_path: string; code: string; title: string; category: LibraryItemDTO['category']; tags: string[] }>
+    >('scan_library_dir', { dir });
+    return rows.map((r) => ({
+      relPath: r.rel_path,
+      code: r.code,
+      title: r.title,
+      category: r.category,
+      tags: r.tags,
+    }));
+  }
+  return [
+    {
+      relPath: 'power/AD7177-2_32bit_SigmaDelta_ADC.pdf',
+      code: 'AD7177-2',
+      title: 'AD7177-2 32-Bit Low Noise Sigma-Delta ADC Datasheet',
+      category: 'component_datasheet',
+      tags: ['PDF', 'power', 'ADC'],
+    },
+    {
+      relPath: 'standards/JESD204C_HighSpeed_Interface.pdf',
+      code: 'JESD204C',
+      title: 'JESD204C Serial Interface for Data Converters',
+      category: 'standard_spec',
+      tags: ['PDF', 'standards'],
+    },
+  ];
+}
+
+export async function invokeScanKnowledgeDir(dir: string): Promise<ScannedKnowledgeDTO[]> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<Array<{ rel_path: string; title: string; content: string }>>(
+      'scan_knowledge_dir',
+      { dir }
+    );
+    return rows.map((r) => ({ relPath: r.rel_path, title: r.title, content: r.content }));
+  }
+  return [
+    {
+      relPath: 'hardware/pcb_emi_checklist.md',
+      title: 'PCB 模拟地分割与 EMI 排查清单',
+      content:
+        '# PCB 模拟地分割与 EMI 排查清单\n\n关键截止频率：$f_c = \\frac{1}{2\\pi R C}$\n\n- 模拟前端与数字地单点汇接于 ADC 下方\n- 退耦电容 0.1uF 紧贴电源引脚（< 2mm）\n',
+    },
+  ];
+}
+
 /** Simulated / Tauri-bridged IPOP LAN scanner */
 export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanHostDTO[]> {
   const check = isPrivateCidr(cidr);

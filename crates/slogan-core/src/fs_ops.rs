@@ -37,6 +37,28 @@ pub struct FilePreview {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MigrateReport {
+    pub moved_files: usize,
+    pub skipped_existing: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScannedLibraryFile {
+    pub rel_path: String,
+    pub code: String,
+    pub title: String,
+    pub category: String,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScannedKnowledgeFile {
+    pub rel_path: String,
+    pub title: String,
+    pub content: String,
+}
+
 fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -418,6 +440,182 @@ pub fn fs_read_preview(
     })
 }
 
+/// Safely migrate all files from `old_dir` to `new_dir` without overwriting existing destination files.
+pub fn migrate_directory_contents(old_dir: &Path, new_dir: &Path) -> Result<MigrateReport> {
+    if !old_dir.exists() || !old_dir.is_dir() {
+        std::fs::create_dir_all(new_dir)?;
+        return Ok(MigrateReport {
+            moved_files: 0,
+            skipped_existing: 0,
+        });
+    }
+    std::fs::create_dir_all(new_dir)?;
+    let canon_old = std::fs::canonicalize(old_dir)?;
+    let canon_new = std::fs::canonicalize(new_dir)?;
+    if canon_old == canon_new {
+        return Ok(MigrateReport {
+            moved_files: 0,
+            skipped_existing: 0,
+        });
+    }
+    if canon_new.starts_with(&canon_old) {
+        return Err(SloganError::Invalid(
+            "新目录不能嵌套在原目录内部，已阻止迁移".into(),
+        ));
+    }
+
+    let mut moved_files = 0usize;
+    let mut skipped_existing = 0usize;
+
+    for entry in walkdir::WalkDir::new(&canon_old).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(&canon_old) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        let dest = canon_new.join(rel);
+        if dest.exists() {
+            skipped_existing += 1;
+            continue;
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if std::fs::rename(entry.path(), &dest).is_err() {
+            std::fs::copy(entry.path(), &dest)?;
+            let _ = std::fs::remove_file(entry.path());
+        }
+        moved_files += 1;
+    }
+
+    Ok(MigrateReport {
+        moved_files,
+        skipped_existing,
+    })
+}
+
+fn infer_library_meta(rel_path: &str) -> (String, String, String, Vec<String>) {
+    let fname = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let stem = fname.rsplit_once('.').map(|(s, _)| s).unwrap_or(fname);
+    let ext = fname
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let lower = rel_path.to_ascii_lowercase();
+
+    let category = if lower.contains("paper") || lower.contains("ieee") || lower.contains("论文") {
+        "research_paper"
+    } else if lower.contains("ipc") || lower.contains("gb") || lower.contains("iec") || lower.contains("标准") {
+        "standard_spec"
+    } else if lower.contains("guide") || lower.contains("规范") {
+        "internal_guideline"
+    } else if lower.contains("api") || lower.contains("sdk") || ext == "md" {
+        "tool_api_doc"
+    } else {
+        "component_datasheet"
+    };
+
+    let code = stem
+        .split(['_', '-', ' '])
+        .find(|tok| tok.len() >= 3 && tok.chars().any(|c| c.is_ascii_digit()))
+        .map(|s| s.to_ascii_uppercase())
+        .unwrap_or_else(|| "REF-AUTO".into());
+
+    let mut tags = Vec::new();
+    if !ext.is_empty() {
+        tags.push(ext.to_ascii_uppercase());
+    }
+    if let Some((folder, _)) = rel_path.split_once('/') {
+        if !folder.is_empty() {
+            tags.push(folder.to_string());
+        }
+    }
+
+    (code, stem.replace('_', " "), category.into(), tags)
+}
+
+/// Manual on-demand scan of a Library folder (zero background polling).
+pub fn scan_library_directory(dir: &Path) -> Result<Vec<ScannedLibraryFile>> {
+    if !dir.exists() || !dir.is_dir() {
+        return Err(SloganError::NotFound(format!(
+            "资料库目录不存在: {}",
+            dir.display()
+        )));
+    }
+    let allowed = ["pdf", "md", "txt", "doc", "docx", "csv", "xlsx", "png", "jpg", "jpeg"];
+    let mut out = Vec::new();
+    for entry in walkdir::WalkDir::new(dir).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let ext = entry
+            .path()
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !allowed.contains(&ext.as_str()) {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(dir) {
+            Ok(r) => r.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        let (code, title, category, tags) = infer_library_meta(&rel);
+        out.push(ScannedLibraryFile {
+            rel_path: rel,
+            code,
+            title,
+            category,
+            tags,
+        });
+    }
+    Ok(out)
+}
+
+/// Manual on-demand scan of a Knowledge folder for Markdown documents (zero background polling).
+pub fn scan_knowledge_directory(dir: &Path) -> Result<Vec<ScannedKnowledgeFile>> {
+    if !dir.exists() || !dir.is_dir() {
+        return Err(SloganError::NotFound(format!(
+            "知识库目录不存在: {}",
+            dir.display()
+        )));
+    }
+    let mut out = Vec::new();
+    for entry in walkdir::WalkDir::new(dir).into_iter().flatten() {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let ext = entry
+            .path()
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext != "md" && ext != "markdown" {
+            continue;
+        }
+        let rel = match entry.path().strip_prefix(dir) {
+            Ok(r) => r.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        let title = entry
+            .path()
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "未命名文档".into());
+        let content = std::fs::read_to_string(entry.path()).unwrap_or_default();
+        out.push(ScannedKnowledgeFile {
+            rel_path: rel,
+            title,
+            content,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,5 +763,35 @@ mod tests {
         assert!(bin.content.contains("SHA-256"));
 
         assert!(fs_read_preview(&root_dir, "../outside.txt", 1024).is_err());
+    }
+
+    #[test]
+    fn test_migrate_and_manual_scan_library_and_knowledge() {
+        let tmp = tempdir().unwrap();
+        let lib_old = tmp.path().join("lib_old");
+        let lib_new = tmp.path().join("lib_new");
+        let kb_dir = tmp.path().join("kb");
+        std::fs::create_dir_all(lib_old.join("power")).unwrap();
+        std::fs::create_dir_all(&kb_dir).unwrap();
+
+        std::fs::write(lib_old.join("power/TPS7A4700_LDO.pdf"), "pdf").unwrap();
+        std::fs::write(kb_dir.join("adc_notes.md"), "# ADC Notes\n$V=IR$").unwrap();
+
+        let scanned_lib = scan_library_directory(&lib_old).unwrap();
+        assert_eq!(scanned_lib.len(), 1);
+        assert_eq!(scanned_lib[0].code, "TPS7A4700");
+        assert!(scanned_lib[0].tags.contains(&"PDF".to_string()));
+
+        let scanned_kb = scan_knowledge_directory(&kb_dir).unwrap();
+        assert_eq!(scanned_kb.len(), 1);
+        assert_eq!(scanned_kb[0].title, "adc_notes");
+
+        // Reject migrating into nested subdirectory
+        assert!(migrate_directory_contents(&lib_old, &lib_old.join("sub")).is_err());
+
+        // Migrate safely
+        let mig = migrate_directory_contents(&lib_old, &lib_new).unwrap();
+        assert_eq!(mig.moved_files, 1);
+        assert!(lib_new.join("power/TPS7A4700_LDO.pdf").exists());
     }
 }

@@ -126,6 +126,37 @@ describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
     expect(screen.getByTestId('nav-todos').textContent).toContain('待办');
   });
 
+  it('distinguishes unchecked vs checked todos, scans library/knowledge dirs, shows cheatsheet & auto-syncs LAN hosts', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // 1. Unchecked todo t-1 has no SVG check icon; checked todo t-2 has SVG check icon
+    await user.click(screen.getByTestId('nav-todos'));
+    expect(screen.getByTestId('todo-checkbox-t-1').querySelector('svg')).toBeNull();
+    expect(screen.getByTestId('todo-checkbox-t-2').querySelector('svg')).not.toBeNull();
+
+    // 2. Library: empty submit displays validation error instead of silent no-op; on-demand scan imports items with auto tags
+    await user.click(screen.getByTestId('nav-library'));
+    await user.click(screen.getByTestId('lib-submit-btn'));
+    expect(screen.getByTestId('lib-form-error')).toBeInTheDocument();
+    await user.click(screen.getByTestId('lib-scan-dir-btn'));
+    expect((await screen.findAllByText(/AD7177-2/)).length).toBeGreaterThanOrEqual(1);
+
+    // 3. Knowledge: toggle cheatsheet & on-demand directory scan
+    await user.click(screen.getByTestId('nav-knowledge'));
+    await user.click(screen.getByTestId('kb-cheatsheet-btn'));
+    expect(screen.getByTestId('kb-cheatsheet-panel')).toBeInTheDocument();
+    await user.click(screen.getByTestId('kb-scan-dir-btn'));
+    expect((await screen.findAllByText(/PCB 模拟地分割与 EMI 排查清单/)).length).toBeGreaterThanOrEqual(1);
+
+    // 4. Contacts: LAN scan auto-syncs discovered hosts into contacts
+    await user.click(screen.getByTestId('nav-contacts'));
+    await user.click(screen.getByTestId('contacts-tab-lan'));
+    expect(screen.getByTestId('lan-auto-import-toggle')).toBeChecked();
+    await user.click(screen.getByTestId('lan-scan-start-btn'));
+    expect((await screen.findAllByText('已同步至通讯录')).length).toBeGreaterThanOrEqual(1);
+  });
+
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {
     const dirty =
       '<p>Safe</p><script>window.pwn=1</script><img src="x" onerror="alert(1)" /><a href="javascript:alert(2)">bad</a>';

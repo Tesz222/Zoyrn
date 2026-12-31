@@ -62,20 +62,30 @@ export const TodosPage: React.FC = () => {
               <span className="notion-drag-handle" aria-hidden="true">
                 <GripVertical size={14} />
               </span>
-              <RaisedButton
+              <button
+                type="button"
                 aria-label={t.done ? `取消完成：${t.title}` : `完成待办：${t.title}`}
-                active={t.done}
+                aria-pressed={t.done}
+                data-testid={`todo-checkbox-${t.id}`}
                 onClick={() => toggleTodoDone(t.id)}
                 style={{
-                  padding: 4,
-                  width: 22,
-                  height: 22,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 18,
+                  height: 18,
+                  padding: 0,
                   borderRadius: 4,
-                  border: '1px solid var(--color-hairline)',
+                  border: t.done ? '1px solid var(--color-link-blue)' : '1.5px solid #b5b3ad',
+                  background: t.done ? 'var(--color-link-blue)' : 'transparent',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  transition: 'background-color 150ms ease, border-color 150ms ease',
                 }}
               >
-                <Check size={13} aria-hidden="true" />
-              </RaisedButton>
+                {t.done && <Check size={12} strokeWidth={3} aria-hidden="true" />}
+              </button>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div
                   style={{

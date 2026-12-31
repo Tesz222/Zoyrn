@@ -3,7 +3,10 @@ use serde::Serialize;
 use slogan_core::{
     db,
     files::{self, FileRef},
-    fs_ops::{self, DeleteResult, FilePreview, MoveResult},
+    fs_ops::{
+        self, DeleteResult, FilePreview, MigrateReport, MoveResult, ScannedKnowledgeFile,
+        ScannedLibraryFile,
+    },
     lan_scan::{self, LanHost},
     projects::{self, CreateProjectInput},
     shadow_git::{self, ShadowBkStatus},
@@ -228,6 +231,22 @@ fn lan_scan_start(cidr: String, ports: Vec<u16>) -> Result<Vec<LanHost>, String>
     lan_scan::scan_private_lan(&cidr, &ports, 200).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn migrate_workspace_dir(old_dir: String, new_dir: String) -> Result<MigrateReport, String> {
+    fs_ops::migrate_directory_contents(&PathBuf::from(old_dir), &PathBuf::from(new_dir))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn scan_library_dir(dir: String) -> Result<Vec<ScannedLibraryFile>, String> {
+    fs_ops::scan_library_directory(&PathBuf::from(dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn scan_knowledge_dir(dir: String) -> Result<Vec<ScannedKnowledgeFile>, String> {
+    fs_ops::scan_knowledge_directory(&PathBuf::from(dir)).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -253,6 +272,9 @@ pub fn run() {
             fs_rename_or_move,
             fs_delete_to_trash,
             lan_scan_start,
+            migrate_workspace_dir,
+            scan_library_dir,
+            scan_knowledge_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Slogan desktop application");

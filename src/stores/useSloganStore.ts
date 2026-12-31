@@ -6,7 +6,10 @@ import {
   invokeFsDeleteToTrash,
   invokeFsRenameOrMove,
   invokeLanScan,
+  invokeMigrateWorkspaceDir,
   invokeMountAndScanDir,
+  invokeScanKnowledgeDir,
+  invokeScanLibraryDir,
   invokeSyncShadowBk,
   normalizePosixRelPath,
 } from '../lib/ipc';
@@ -109,6 +112,12 @@ interface PersistedWorkspace {
   todos: TodoDTO[];
   quickNotes: QuickNoteDTO[];
   changeLogs: ChangeLogDTO[];
+  libraryItems?: LibraryItemDTO[];
+  knowledgeDocs?: KnowledgeDocDTO[];
+  contacts?: ContactDTO[];
+  libraryDir?: string;
+  knowledgeDir?: string;
+  autoImportLanHosts?: boolean;
 }
 
 function loadPersistedWorkspace(): Partial<PersistedWorkspace> | null {
@@ -187,12 +196,15 @@ interface SloganState {
   todos: TodoDTO[];
   deskItems: DeskItemDTO[];
   libraryItems: LibraryItemDTO[];
+  libraryDir: string;
   knowledgeDocs: KnowledgeDocDTO[];
+  knowledgeDir: string;
   quickNotes: QuickNoteDTO[];
   contacts: ContactDTO[];
   lanHosts: LanHostDTO[];
   lanScanning: boolean;
   lanError: string | null;
+  autoImportLanHosts: boolean;
 
   mcpConfig: { mode: 'off' | 'read' | 'write'; port: number; token: string };
   mcpAudits: McpAuditDTO[];
@@ -268,13 +280,19 @@ interface SloganState {
   toggleTodoDone: (todoId: string) => void;
   placeDeskItem: (deskId: string, projectId: string, mode: 'ref' | 'move') => void;
   addLibraryItem: (item: Omit<LibraryItemDTO, 'id'>) => void;
+  setLibraryDir: (newDir: string, migrateFiles: boolean) => Promise<{ ok: boolean; error?: string }>;
+  scanLibraryDirNow: () => Promise<{ ok: boolean; added: number; error?: string }>;
+  addKnowledgeDoc: (title: string, content?: string, filePath?: string) => string;
   updateKnowledgeDoc: (docId: string, content: string) => void;
   snapshotKnowledgeDoc: (docId: string, name: string) => void;
   restoreKnowledgeDoc: (docId: string, snapId: string) => void;
+  setKnowledgeDir: (newDir: string, migrateFiles: boolean) => Promise<{ ok: boolean; error?: string }>;
+  scanKnowledgeDirNow: () => Promise<{ ok: boolean; added: number; error?: string }>;
   addQuickNote: (content: string, color: QuickNoteDTO['color']) => void;
   convertQuickNoteToTodo: (noteId: string) => void;
 
   addContact: (c: Omit<ContactDTO, 'id'>) => void;
+  setAutoImportLanHosts: (enabled: boolean) => void;
   runLanScan: (cidr: string, ports: number[]) => Promise<void>;
   bindLanHostToContact: (host: LanHostDTO, contactId?: string) => void;
 
@@ -329,13 +347,16 @@ export const useSloganStore = create<SloganState>((set, get) => ({
   changeLogs: persisted?.changeLogs ?? seed.changeLogs,
   todos: persisted?.todos ?? seed.todos,
   deskItems: seed.deskItems,
-  libraryItems: seed.libraryItems,
-  knowledgeDocs: seed.knowledgeDocs,
+  libraryItems: persisted?.libraryItems?.length ? persisted.libraryItems : seed.libraryItems,
+  libraryDir: persisted?.libraryDir || 'E:/Slogan_Workspace/Library',
+  knowledgeDocs: persisted?.knowledgeDocs?.length ? persisted.knowledgeDocs : seed.knowledgeDocs,
+  knowledgeDir: persisted?.knowledgeDir || 'E:/Slogan_Workspace/Knowledge',
   quickNotes: persisted?.quickNotes ?? seed.quickNotes,
-  contacts: seed.contacts,
+  contacts: persisted?.contacts?.length ? persisted.contacts : seed.contacts,
   lanHosts: [],
   lanScanning: false,
   lanError: null,
+  autoImportLanHosts: persisted?.autoImportLanHosts ?? true,
 
   mcpConfig: seed.mcpConfig,
   mcpAudits: seed.mcpAudits,
@@ -1036,8 +1057,98 @@ export const useSloganStore = create<SloganState>((set, get) => ({
     get().showToast(mode === 'move' ? '已规范移动并归位至项目' : '已建立引用归位（原文件原地不动）');
   },
 
-  addLibraryItem: (item) =>
-    set((s) => ({ libraryItems: [{ ...item, id: `lib-${Date.now()}` }, ...s.libraryItems] })),
+  addLibraryItem: (item) => {
+    set((s) => ({ libraryItems: [{ ...item, id: `lib-${Date.now()}-${Math.random().toString(16).slice(2, 6)}` }, ...s.libraryItems] }));
+    get().showToast(`已录入资料：${item.title}`);
+  },
+
+  setLibraryDir: async (newDir, migrateFiles) => {
+    const clean = newDir.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean) return { ok: false, error: '请输入有效的资料库目录路径' };
+    const oldDir = get().libraryDir;
+    if (clean === oldDir) return { ok: true };
+    try {
+      let movedNote = '';
+      if (migrateFiles) {
+        const res = await invokeMigrateWorkspaceDir(oldDir, clean);
+        movedNote = `（已自动迁移 ${res.movedFiles} 个文件，跳过重名 ${res.skippedExisting} 个）`;
+      }
+      set((s) => ({
+        libraryDir: clean,
+        libraryItems: s.libraryItems.map((item) =>
+          item.filePath && item.filePath.startsWith(oldDir)
+            ? { ...item, filePath: `${clean}${item.filePath.slice(oldDir.length)}` }
+            : item
+        ),
+      }));
+      get().showToast(`资料库目录已更改为 ${clean}${movedNote}`);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`迁移失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  scanLibraryDirNow: async () => {
+    const dir = get().libraryDir;
+    try {
+      const scanned = await invokeScanLibraryDir(dir);
+      const existing = get().libraryItems;
+      const toAdd: LibraryItemDTO[] = [];
+      scanned.forEach((entry, idx) => {
+        const fullPath = `${dir}/${entry.relPath}`;
+        const dup = existing.some(
+          (x) =>
+            (x.filePath && x.filePath.toLowerCase() === fullPath.toLowerCase()) ||
+            (x.code.toLowerCase() === entry.code.toLowerCase() && x.title.toLowerCase() === entry.title.toLowerCase())
+        );
+        if (!dup) {
+          toAdd.push({
+            id: `lib-scan-${Date.now()}-${idx}`,
+            category: entry.category,
+            code: entry.code,
+            title: entry.title,
+            vendorOrSource: `目录扫描 (${entry.relPath})`,
+            status: 'active',
+            tags: entry.tags,
+            filePath: fullPath,
+            note: '',
+          });
+        }
+      });
+      if (toAdd.length > 0) {
+        set((s) => ({ libraryItems: [...toAdd, ...s.libraryItems] }));
+      }
+      get().showToast(
+        toAdd.length > 0
+          ? `资料库按需扫描完成：新增 ${toAdd.length} 份资料（自动提取编号与标签）`
+          : `资料库按需扫描完成：目录 ${dir} 无新增资料`
+      );
+      return { ok: true, added: toAdd.length };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`扫描资料库失败：${msg}`);
+      return { ok: false, added: 0, error: msg };
+    }
+  },
+
+  addKnowledgeDoc: (title, content = '# 新建笔记\n\n', filePath) => {
+    const id = `doc-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const doc: KnowledgeDocDTO = {
+      id,
+      projectId: get().selectedProjectId,
+      title: title.trim() || '未命名工程笔记',
+      filePath,
+      content,
+      snapshots: [],
+      updatedAt: now,
+    };
+    set((s) => ({ knowledgeDocs: [doc, ...s.knowledgeDocs] }));
+    get().showToast(`已新建知识库文档：${doc.title}`);
+    return id;
+  },
 
   updateKnowledgeDoc: (docId, content) =>
     set((s) => ({
@@ -1070,6 +1181,76 @@ export const useSloganStore = create<SloganState>((set, get) => ({
       }),
     })),
 
+  setKnowledgeDir: async (newDir, migrateFiles) => {
+    const clean = newDir.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean) return { ok: false, error: '请输入有效的知识库目录路径' };
+    const oldDir = get().knowledgeDir;
+    if (clean === oldDir) return { ok: true };
+    try {
+      let movedNote = '';
+      if (migrateFiles) {
+        const res = await invokeMigrateWorkspaceDir(oldDir, clean);
+        movedNote = `（已自动迁移 ${res.movedFiles} 份文档，跳过重名 ${res.skippedExisting} 份）`;
+      }
+      set((s) => ({
+        knowledgeDir: clean,
+        knowledgeDocs: s.knowledgeDocs.map((d) =>
+          d.filePath && d.filePath.startsWith(oldDir)
+            ? { ...d, filePath: `${clean}${d.filePath.slice(oldDir.length)}` }
+            : d
+        ),
+      }));
+      get().showToast(`知识库目录已更改为 ${clean}${movedNote}`);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`知识库迁移失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  scanKnowledgeDirNow: async () => {
+    const dir = get().knowledgeDir;
+    try {
+      const scanned = await invokeScanKnowledgeDir(dir);
+      const existing = get().knowledgeDocs;
+      const now = new Date().toISOString();
+      const toAdd: KnowledgeDocDTO[] = [];
+      scanned.forEach((entry, idx) => {
+        const fullPath = `${dir}/${entry.relPath}`;
+        const dup = existing.some(
+          (d) =>
+            (d.filePath && d.filePath.toLowerCase() === fullPath.toLowerCase()) ||
+            d.title.toLowerCase() === entry.title.toLowerCase()
+        );
+        if (!dup) {
+          toAdd.push({
+            id: `doc-scan-${Date.now()}-${idx}`,
+            projectId: get().selectedProjectId,
+            title: entry.title,
+            filePath: fullPath,
+            content: entry.content,
+            snapshots: [],
+            updatedAt: now,
+          });
+        }
+      });
+      if (toAdd.length > 0) {
+        set((s) => ({ knowledgeDocs: [...toAdd, ...s.knowledgeDocs] }));
+      }
+      get().showToast(
+        toAdd.length > 0
+          ? `知识库按需扫描完成：导入 ${toAdd.length} 篇 Markdown 文档`
+          : `知识库按需扫描完成：目录 ${dir} 无新增文档`
+      );
+      return { ok: true, added: toAdd.length };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`扫描知识库失败：${msg}`);
+      return { ok: false, added: 0, error: msg };
+    }
+  },
+
   addQuickNote: (content, color) => {
     if (!content.trim()) return;
     set((s) => ({
@@ -1098,11 +1279,51 @@ export const useSloganStore = create<SloganState>((set, get) => ({
   addContact: (c) =>
     set((s) => ({ contacts: [{ ...c, id: `c-${Date.now()}` }, ...s.contacts] })),
 
+  setAutoImportLanHosts: (enabled) => set({ autoImportLanHosts: enabled }),
+
   runLanScan: async (cidr, ports) => {
     set({ lanScanning: true, lanError: null });
     try {
       const hosts = await invokeLanScan(cidr, ports);
       set({ lanHosts: hosts, lanScanning: false });
+
+      if (get().autoImportLanHosts && hosts.length > 0) {
+        const cur = [...get().contacts];
+        let added = 0;
+        let updated = 0;
+        hosts.forEach((h, idx) => {
+          const matchIdx = cur.findIndex(
+            (c) => (c.lanIp && c.lanIp === h.ip) || (h.mac && c.lanMac && c.lanMac.toUpperCase() === h.mac.toUpperCase())
+          );
+          if (matchIdx >= 0) {
+            cur[matchIdx] = {
+              ...cur[matchIdx],
+              lanIp: h.ip,
+              lanMac: h.mac || cur[matchIdx].lanMac,
+              lanHostname: h.hostname || cur[matchIdx].lanHostname,
+              lanVendor: h.vendor || cur[matchIdx].lanVendor,
+            };
+            updated += 1;
+          } else {
+            cur.unshift({
+              id: `c-lan-${Date.now()}-${idx}`,
+              orgName: h.vendor ? `内网发现 (${h.vendor})` : '内网发现主机',
+              orgKind: 'internal',
+              name: h.hostname || h.ip,
+              role: `LAN 主机 · 端口 ${h.openPorts.join(',') || 'ARP在线'}`,
+              phone: '',
+              email: '',
+              lanIp: h.ip,
+              lanMac: h.mac,
+              lanHostname: h.hostname,
+              lanVendor: h.vendor,
+            });
+            added += 1;
+          }
+        });
+        set({ contacts: cur });
+        get().showToast(`内网检索完成（${hosts.length} 台）：自动新增 ${added} 条、更新 ${updated} 条至通讯录`);
+      }
     } catch (err) {
       set({
         lanScanning: false,
@@ -1296,6 +1517,12 @@ useSloganStore.subscribe((state) => {
       todos: state.todos,
       quickNotes: state.quickNotes,
       changeLogs: state.changeLogs,
+      libraryItems: state.libraryItems,
+      knowledgeDocs: state.knowledgeDocs,
+      contacts: state.contacts,
+      libraryDir: state.libraryDir,
+      knowledgeDir: state.knowledgeDir,
+      autoImportLanHosts: state.autoImportLanHosts,
     };
     localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(payload));
   } catch {

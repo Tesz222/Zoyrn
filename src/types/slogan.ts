@@ -135,6 +135,7 @@ export interface LibraryItemDTO {
   vendorOrSource: string;
   status: 'active' | 'recommended' | 'nrnd' | 'eol' | 'superseded';
   tags: string[];
+  filePath?: string;
   note: string;
 }
 
@@ -143,6 +144,7 @@ export interface KnowledgeDocDTO {
   parentId?: string;
   projectId?: string;
   title: string;
+  filePath?: string;
   content: string;
   snapshots: { id: string; name: string; content: string; createdAt: string }[];
   updatedAt: string;
