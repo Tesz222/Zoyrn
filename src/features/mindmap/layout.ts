@@ -1,5 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type { FileNodeDTO, FileRelationDTO, FileRole, ProjectDTO, RelationType } from '../../types/zoyrn';
+import { isStandardRootDir, STANDARD_PROJECT_DIRS } from '../../lib/standardDirs';
 
 export type MindmapLayoutMode = 'right-tree' | 'split-lr';
 export type MindmapGroupBy = 'directory' | 'role';
@@ -113,6 +114,8 @@ export interface FolderBranchNodeData extends Record<string, unknown> {
   collapsed: boolean;
   side: 'left' | 'right';
   isRoleBranch: boolean;
+  isStandardRoot?: boolean;
+  isLegacyBucket?: boolean;
   hasFrozenChild: boolean;
   selected: boolean;
   isDropTarget?: boolean;
@@ -133,6 +136,8 @@ interface TreeItem {
   subLabel: string;
   fileNode?: FileNodeDTO;
   isRoleBranch: boolean;
+  isStandardRoot?: boolean;
+  isLegacyBucket?: boolean;
   hasFrozenChild: boolean;
   children: TreeItem[];
 }
@@ -161,6 +166,7 @@ function buildDirectoryTree(files: FileNodeDTO[]): TreeItem[] {
       return existing;
     }
     const segName = dirRelPath.split('/').pop() || dirRelPath;
+    const isStd = isStandardRootDir(dirRelPath);
     const item: TreeItem = {
       id: explicitNode ? `dir:${explicitNode.id}` : `vdir:${dirRelPath}`,
       kind: 'folder',
@@ -169,6 +175,8 @@ function buildDirectoryTree(files: FileNodeDTO[]): TreeItem[] {
       subLabel: dirRelPath,
       fileNode: explicitNode,
       isRoleBranch: false,
+      isStandardRoot: isStd,
+      isLegacyBucket: false,
       hasFrozenChild: false,
       children: [],
     };
@@ -228,7 +236,39 @@ function buildDirectoryTree(files: FileNodeDTO[]): TreeItem[] {
       }
     });
 
-  return roots;
+  // Order the 7 canonical standard roots (01_Spec..07_Deliverable) and group any legacy top-level items
+  const stdOrder = new Map(STANDARD_PROJECT_DIRS.map((s, idx) => [s.dirName, idx]));
+  const standardRoots: TreeItem[] = [];
+  const legacyItems: TreeItem[] = [];
+
+  roots.forEach((r) => {
+    if (r.kind === 'folder' && stdOrder.has(r.relPath)) {
+      r.isStandardRoot = true;
+      standardRoots.push(r);
+    } else {
+      legacyItems.push(r);
+    }
+  });
+
+  standardRoots.sort((a, b) => (stdOrder.get(a.relPath) ?? 99) - (stdOrder.get(b.relPath) ?? 99));
+
+  const orderedRoots: TreeItem[] = [];
+  if (legacyItems.length > 0) {
+    orderedRoots.push({
+      id: 'vdir:__legacy__',
+      kind: 'folder',
+      relPath: '__legacy__',
+      label: '00 · 待整理旧文件',
+      subLabel: `${legacyItems.length} 项散乱文件 · 拖拽归位至 01~07`,
+      isRoleBranch: false,
+      isStandardRoot: false,
+      isLegacyBucket: true,
+      hasFrozenChild: legacyItems.some((c) => c.hasFrozenChild),
+      children: legacyItems,
+    });
+  }
+  orderedRoots.push(...standardRoots);
+  return orderedRoots;
 }
 
 function buildRoleTree(files: FileNodeDTO[]): TreeItem[] {
@@ -350,7 +390,12 @@ export function buildMindmapGraph(input: BuildMindmapGraphInput): {
         id: item.id,
         type: 'folderBranch',
         position: { x, y },
-        draggable: fsSyncEnabled && !item.isRoleBranch && Boolean(item.fileNode),
+        draggable:
+          fsSyncEnabled &&
+          !item.isRoleBranch &&
+          !item.isStandardRoot &&
+          !item.isLegacyBucket &&
+          Boolean(item.fileNode),
         data: {
           branchKey: item.id,
           relPath: item.relPath,
@@ -361,6 +406,8 @@ export function buildMindmapGraph(input: BuildMindmapGraphInput): {
           collapsed,
           side,
           isRoleBranch: item.isRoleBranch,
+          isStandardRoot: item.isStandardRoot,
+          isLegacyBucket: item.isLegacyBucket,
           hasFrozenChild: item.hasFrozenChild,
           selected: Boolean(item.fileNode && selectedFileId === item.fileNode.id),
           isDropTarget: dropTargetId === item.id,

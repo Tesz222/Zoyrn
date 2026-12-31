@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod paths;
 pub mod projects;
 pub mod quick_notes;
+pub mod relations_ai;
 pub mod search;
 pub mod shadow_git;
 pub mod todos;

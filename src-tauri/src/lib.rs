@@ -9,6 +9,7 @@ use zoyrn_core::{
     },
     lan_scan::{self, LanHost},
     projects::{self, CreateProjectInput},
+    relations_ai::{self, RelationProposal},
     shadow_git::{self, ShadowBkStatus},
     watcher::{self, ScanReport},
 };
@@ -77,9 +78,23 @@ fn mount_and_scan_project_dir(
 
     let root = projects::add_project_root(&conn, &proj.id, "main", true, "local-pc", &dir)
         .map_err(|e| e.to_string())?;
+    // Auto-scaffold fixed 7-tier standard directories (01_Spec..07_Deliverable), leaving legacy files untouched
+    fs_ops::scaffold_standard_project_dirs(&conn, &proj.id, &root.id, &dir)
+        .map_err(|e| e.to_string())?;
     let report = watcher::scan_project_root(&conn, &proj.id, &root.id, &dir, &[])
         .map_err(|e| e.to_string())?;
-    let scanned_files = files::list_file_refs(&conn, &proj.id).map_err(|e| e.to_string())?;
+    let mut scanned_files = files::list_file_refs(&conn, &proj.id).map_err(|e| e.to_string())?;
+    for f in &mut scanned_files {
+        if let Some(inferred) = fs_ops::infer_role_from_standard_path(&f.rel_path) {
+            if f.role == "reference" && inferred != "reference" {
+                if let Ok(updated) =
+                    files::set_file_meta(&conn, &f.id, None, Some(inferred), None, None)
+                {
+                    *f = updated;
+                }
+            }
+        }
+    }
 
     Ok(MountScanResult {
         project_id: proj.id,
@@ -88,6 +103,35 @@ fn mount_and_scan_project_dir(
         report,
         files: scanned_files,
     })
+}
+
+#[tauri::command]
+fn scaffold_standard_dirs(
+    state: State<'_, AppState>,
+    project_id: String,
+    root_id: String,
+    root_dir: String,
+) -> Result<Vec<FileRef>, String> {
+    let conn = lock_db(&state)?;
+    fs_ops::scaffold_standard_project_dirs(&conn, &project_id, &root_id, &PathBuf::from(root_dir))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn discover_document_relations(
+    state: State<'_, AppState>,
+    project_id: String,
+    root_dir: String,
+    include_ai: bool,
+) -> Result<Vec<RelationProposal>, String> {
+    let conn = lock_db(&state)?;
+    relations_ai::discover_relation_proposals(
+        &conn,
+        &project_id,
+        &PathBuf::from(root_dir),
+        include_ai,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -269,6 +313,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             mount_and_scan_project_dir,
+            scaffold_standard_dirs,
+            discover_document_relations,
             sync_project_shadow_bk,
             fs_read_preview,
             fs_create_dir,

@@ -8,12 +8,126 @@
 
 use crate::db::{new_id, now_iso, upsert_search_index};
 use crate::error::{Result, ZoyrnError};
-use crate::files::{get_file_ref, upsert_file_ref, FileRef};
+use crate::files::{get_file_ref, set_file_meta, upsert_file_ref, FileRef};
 use crate::paths::{normalize_posix_rel_path, resolve_under_root};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+
+#[derive(Debug, Clone, Copy)]
+pub struct StandardDirSpec {
+    pub dir_name: &'static str,
+    pub label: &'static str,
+    pub default_role: &'static str,
+}
+
+/// Fixed 7-tier engineering directory skeleton enforced across every Zoyrn project.
+pub const STANDARD_PROJECT_DIRS: &[StandardDirSpec] = &[
+    StandardDirSpec {
+        dir_name: "01_Spec",
+        label: "01 · 需求与规格",
+        default_role: "input_spec",
+    },
+    StandardDirSpec {
+        dir_name: "02_Reference",
+        label: "02 · 参考资料",
+        default_role: "reference",
+    },
+    StandardDirSpec {
+        dir_name: "03_Design",
+        label: "03 · 工程设计",
+        default_role: "design_code",
+    },
+    StandardDirSpec {
+        dir_name: "04_Sim_Exp",
+        label: "04 · 仿真与实验",
+        default_role: "sim_exp",
+    },
+    StandardDirSpec {
+        dir_name: "05_Test_Verify",
+        label: "05 · 测试与验证",
+        default_role: "test_report",
+    },
+    StandardDirSpec {
+        dir_name: "06_Issue_Change",
+        label: "06 · 问题与变更",
+        default_role: "change_issue",
+    },
+    StandardDirSpec {
+        dir_name: "07_Deliverable",
+        label: "07 · 交付与归档",
+        default_role: "deliverable",
+    },
+];
+
+pub fn is_standard_root_dir(rel_path: &str) -> bool {
+    STANDARD_PROJECT_DIRS
+        .iter()
+        .any(|spec| spec.dir_name == rel_path)
+}
+
+pub fn infer_role_from_standard_path(rel_path: &str) -> Option<&'static str> {
+    let top = rel_path.split('/').next().unwrap_or("");
+    STANDARD_PROJECT_DIRS
+        .iter()
+        .find(|spec| spec.dir_name == top)
+        .map(|spec| spec.default_role)
+}
+
+pub fn validate_under_standard_skeleton(rel_path: &str, allow_exact_root: bool) -> Result<()> {
+    let top = rel_path.split('/').next().unwrap_or("");
+    if !is_standard_root_dir(top) {
+        return Err(ZoyrnError::Invalid(format!(
+            "规范目录骨架已锁定：顶级目录仅允许 01_Spec ~ 07_Deliverable，禁止在根目录新建或移出到「{top}」"
+        )));
+    }
+    if !allow_exact_root && !rel_path.contains('/') {
+        return Err(ZoyrnError::Invalid(
+            "规范目录骨架已锁定：文件或移动目标必须归位到 01_Spec ~ 07_Deliverable 内部".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Auto-create any missing standard 01_Spec..07_Deliverable folders on disk & register them in SQLite,
+/// leaving pre-existing untidy legacy files completely untouched.
+pub fn scaffold_standard_project_dirs(
+    conn: &Connection,
+    project_id: &str,
+    root_id: &str,
+    root_dir: &Path,
+) -> Result<Vec<FileRef>> {
+    std::fs::create_dir_all(root_dir)?;
+    let now = now_iso();
+    let mut created = Vec::with_capacity(STANDARD_PROJECT_DIRS.len());
+    for spec in STANDARD_PROJECT_DIRS {
+        let abs = resolve_under_root(root_dir, spec.dir_name)?;
+        if !abs.exists() {
+            std::fs::create_dir_all(&abs)?;
+        }
+        let f = upsert_file_ref(
+            conn,
+            project_id,
+            root_id,
+            spec.dir_name,
+            true,
+            0,
+            Some(&now),
+            None,
+        )?;
+        let updated = set_file_meta(
+            conn,
+            &f.id,
+            None,
+            Some(spec.default_role),
+            Some(spec.label),
+            None,
+        )?;
+        created.push(updated);
+    }
+    Ok(created)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoveResult {
@@ -102,6 +216,7 @@ pub fn fs_create_dir(
     raw_rel_path: &str,
 ) -> Result<FileRef> {
     let rel_path = normalize_posix_rel_path(raw_rel_path)?;
+    validate_under_standard_skeleton(&rel_path, true)?;
     let abs_path = resolve_under_root(root_dir, &rel_path)?;
 
     if abs_path.exists() && !abs_path.is_dir() {
@@ -122,6 +237,23 @@ pub fn fs_create_dir(
         Some(&now),
         None,
     )?;
+    let std_spec = STANDARD_PROJECT_DIRS
+        .iter()
+        .find(|s| s.dir_name == rel_path);
+    let f = if let Some(spec) = std_spec {
+        set_file_meta(
+            conn,
+            &f.id,
+            None,
+            Some(spec.default_role),
+            Some(spec.label),
+            None,
+        )?
+    } else if let Some(role) = infer_role_from_standard_path(&rel_path) {
+        set_file_meta(conn, &f.id, None, Some(role), None, None)?
+    } else {
+        f
+    };
     record_fs_change_log(conn, project_id, &f.id, &format!("导图新建文件夹: {rel_path}"))?;
     Ok(f)
 }
@@ -136,6 +268,7 @@ pub fn fs_create_file(
     content: &str,
 ) -> Result<FileRef> {
     let rel_path = normalize_posix_rel_path(raw_rel_path)?;
+    validate_under_standard_skeleton(&rel_path, false)?;
     let abs_path = resolve_under_root(root_dir, &rel_path)?;
 
     if abs_path.exists() {
@@ -177,6 +310,11 @@ pub fn fs_create_file(
         Some(&now),
         Some(&fp),
     )?;
+    let f = if let Some(role) = infer_role_from_standard_path(&rel_path) {
+        set_file_meta(conn, &f.id, None, Some(role), None, None)?
+    } else {
+        f
+    };
     record_fs_change_log(conn, project_id, &f.id, &format!("导图新建文件: {rel_path}"))?;
     Ok(f)
 }
@@ -193,6 +331,12 @@ pub fn fs_rename_or_move(
     let file = get_file_ref(conn, file_ref_id)?;
     if file.project_id != project_id {
         return Err(ZoyrnError::Invalid("文件不属于当前项目".into()));
+    }
+    if is_standard_root_dir(&file.rel_path) {
+        return Err(ZoyrnError::Invalid(format!(
+            "标准根目录「{}」受规范骨架锁定，禁止重命名或移动",
+            file.rel_path
+        )));
     }
 
     if !force_frozen {
@@ -215,6 +359,7 @@ pub fn fs_rename_or_move(
             cascaded_children: 0,
         });
     }
+    validate_under_standard_skeleton(&new_rel, false)?;
 
     if file.is_dir && new_rel.starts_with(&format!("{}/", file.rel_path)) {
         return Err(ZoyrnError::Invalid(
@@ -244,10 +389,18 @@ pub fn fs_rename_or_move(
     std::fs::rename(&old_abs, &new_abs)?;
 
     let now = now_iso();
-    conn.execute(
-        "UPDATE file_refs SET rel_path = ?1, updated_at = ?2 WHERE id = ?3",
-        params![new_rel, now, file.id],
-    )?;
+    let inferred_role = infer_role_from_standard_path(&new_rel);
+    if let Some(new_role) = inferred_role {
+        conn.execute(
+            "UPDATE file_refs SET rel_path = ?1, role = ?2, updated_at = ?3 WHERE id = ?4",
+            params![new_rel, new_role, now, file.id],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE file_refs SET rel_path = ?1, updated_at = ?2 WHERE id = ?3",
+            params![new_rel, now, file.id],
+        )?;
+    }
 
     let mut cascaded_children = 0usize;
     if file.is_dir {
@@ -266,10 +419,17 @@ pub fn fs_rename_or_move(
         for (cid, crel, calias) in children {
             if let Some(rest) = crel.strip_prefix(&old_prefix) {
                 let updated_child_rel = format!("{new_rel}/{rest}");
-                conn.execute(
-                    "UPDATE file_refs SET rel_path = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![updated_child_rel, now, cid],
-                )?;
+                if let Some(child_role) = infer_role_from_standard_path(&updated_child_rel) {
+                    conn.execute(
+                        "UPDATE file_refs SET rel_path = ?1, role = ?2, updated_at = ?3 WHERE id = ?4",
+                        params![updated_child_rel, child_role, now, cid],
+                    )?;
+                } else {
+                    conn.execute(
+                        "UPDATE file_refs SET rel_path = ?1, updated_at = ?2 WHERE id = ?3",
+                        params![updated_child_rel, now, cid],
+                    )?;
+                }
                 let title = calias.as_deref().unwrap_or(&updated_child_rel);
                 upsert_search_index(conn, "file", &cid, Some(project_id), title, &updated_child_rel)?;
                 cascaded_children += 1;
@@ -327,6 +487,12 @@ where
     let file = get_file_ref(conn, file_ref_id)?;
     if file.project_id != project_id {
         return Err(ZoyrnError::Invalid("文件不属于当前项目".into()));
+    }
+    if is_standard_root_dir(&file.rel_path) {
+        return Err(ZoyrnError::Invalid(format!(
+            "标准根目录「{}」受规范骨架保护，禁止删除",
+            file.rel_path
+        )));
     }
 
     if !force_frozen {
@@ -647,15 +813,16 @@ mod tests {
         let conn = open_file(&tmp.path().join("s.db")).unwrap();
         let p = sample_project(&conn, "P-FS", "FSProj");
         let r = add_project_root(&conn, &p.id, "main", true, "m1", &root_dir).unwrap();
+        scaffold_standard_project_dirs(&conn, &p.id, &r.id, &root_dir).unwrap();
 
-        let dir_a = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "01_spec").unwrap();
-        let _dir_b = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "02_archive").unwrap();
+        let dir_a = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "01_Spec/rev_a").unwrap();
+        let _dir_b = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "03_Design/archive").unwrap();
         let f1 = fs_create_file(
             &conn,
             &p.id,
             &r.id,
             &root_dir,
-            "01_spec/req.md",
+            "01_Spec/rev_a/req.md",
             "# Requirements",
         )
         .unwrap();
@@ -664,27 +831,43 @@ mod tests {
             &p.id,
             &r.id,
             &root_dir,
-            "02_archive/report.md",
+            "03_Design/archive/report.md",
             "# Report",
         )
         .unwrap();
         create_relation(&conn, &p.id, &f1.id, &f2.id, "verifies", "验证关系").unwrap();
 
         // Reject duplicate file creation (no overwrite)
-        assert!(fs_create_file(&conn, &p.id, &r.id, &root_dir, "01_spec/req.md", "boom").is_err());
+        assert!(fs_create_file(
+            &conn,
+            &p.id,
+            &r.id,
+            &root_dir,
+            "01_Spec/rev_a/req.md",
+            "boom"
+        )
+        .is_err());
 
-        // Move folder 01_spec -> 02_archive/01_spec
-        let moved =
-            fs_rename_or_move(&conn, &p.id, &root_dir, &dir_a.id, "02_archive/01_spec", false)
-                .unwrap();
-        assert_eq!(moved.file.rel_path, "02_archive/01_spec");
+        // Move folder 01_Spec/rev_a -> 03_Design/archive/rev_a
+        let moved = fs_rename_or_move(
+            &conn,
+            &p.id,
+            &root_dir,
+            &dir_a.id,
+            "03_Design/archive/rev_a",
+            false,
+        )
+        .unwrap();
+        assert_eq!(moved.file.rel_path, "03_Design/archive/rev_a");
+        assert_eq!(moved.file.role, "design_code");
         assert_eq!(moved.cascaded_children, 1);
-        assert!(root_dir.join("02_archive/01_spec/req.md").exists());
-        assert!(!root_dir.join("01_spec").exists());
+        assert!(root_dir.join("03_Design/archive/rev_a/req.md").exists());
+        assert!(!root_dir.join("01_Spec/rev_a").exists());
 
-        // Child path updated & semantic relation still intact
+        // Child path & role updated, semantic relation still intact
         let updated_f1 = get_file_ref(&conn, &f1.id).unwrap();
-        assert_eq!(updated_f1.rel_path, "02_archive/01_spec/req.md");
+        assert_eq!(updated_f1.rel_path, "03_Design/archive/rev_a/req.md");
+        assert_eq!(updated_f1.role, "design_code");
         let rels = list_relations(&conn, &p.id).unwrap();
         assert_eq!(rels.len(), 1);
         assert_eq!(rels[0].source_ref_id, f1.id);
@@ -696,7 +879,7 @@ mod tests {
             &p.id,
             &root_dir,
             &dir_a.id,
-            "02_archive/01_spec/nested",
+            "03_Design/archive/rev_a/nested",
             false
         )
         .is_err());
@@ -713,25 +896,50 @@ mod tests {
         let conn = open_file(&tmp.path().join("s.db")).unwrap();
         let p = sample_project(&conn, "P-FRZ", "FrozenProj");
         let r = add_project_root(&conn, &p.id, "main", true, "m1", &root_dir).unwrap();
+        scaffold_standard_project_dirs(&conn, &p.id, &r.id, &root_dir).unwrap();
 
-        let dir = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "01_spec").unwrap();
-        let f = fs_create_file(&conn, &p.id, &r.id, &root_dir, "01_spec/spec.md", "v1").unwrap();
+        let dir = fs_create_dir(&conn, &p.id, &r.id, &root_dir, "01_Spec/baseline_v1").unwrap();
+        let f = fs_create_file(
+            &conn,
+            &p.id,
+            &r.id,
+            &root_dir,
+            "01_Spec/baseline_v1/spec.md",
+            "v1",
+        )
+        .unwrap();
         conn.execute(
             "UPDATE file_refs SET lifecycle = 'frozen', frozen_fingerprint = 'abc123' WHERE id = ?1",
             [&f.id],
         )
         .unwrap();
 
-        // Direct move & delete of frozen file or its parent dir must be blocked
-        assert!(fs_rename_or_move(&conn, &p.id, &root_dir, &f.id, "01_spec/spec2.md", false).is_err());
-        assert!(fs_rename_or_move(&conn, &p.id, &root_dir, &dir.id, "09_moved", false).is_err());
+        // Direct move & delete of frozen file or its parent subfolder must be blocked
+        assert!(fs_rename_or_move(
+            &conn,
+            &p.id,
+            &root_dir,
+            &f.id,
+            "01_Spec/baseline_v1/spec2.md",
+            false
+        )
+        .is_err());
+        assert!(fs_rename_or_move(
+            &conn,
+            &p.id,
+            &root_dir,
+            &dir.id,
+            "01_Spec/moved_dir",
+            false
+        )
+        .is_err());
         assert!(fs_delete_with_handler(&conn, &p.id, &root_dir, &f.id, false, |_| Ok(())).is_err());
         assert!(fs_delete_with_handler(&conn, &p.id, &root_dir, &dir.id, false, |_| Ok(())).is_err());
 
         // Path traversal rejected
         assert!(fs_create_file(&conn, &p.id, &r.id, &root_dir, "../escape.txt", "x").is_err());
 
-        // Unlocked (force_frozen = true) allows safe move to trash
+        // Unlocked (force_frozen = true) allows safe move of subfolder to trash
         let del = fs_delete_with_handler(&conn, &p.id, &root_dir, &dir.id, true, |p| {
             let dest = fake_trash.join(p.file_name().unwrap());
             std::fs::rename(p, dest)?;
@@ -739,8 +947,63 @@ mod tests {
         })
         .unwrap();
         assert_eq!(del.cascaded_children, 1);
-        assert!(fake_trash.join("01_spec").exists());
-        assert!(list_file_refs(&conn, &p.id).unwrap().is_empty());
+        assert!(fake_trash.join("baseline_v1").exists());
+        // Only the 7 locked standard root directories remain
+        assert_eq!(list_file_refs(&conn, &p.id).unwrap().len(), 7);
+    }
+
+    #[test]
+    fn test_standard_7_tier_skeleton_enforcement_and_legacy_tidy_up() {
+        let tmp = tempdir().unwrap();
+        let root_dir = tmp.path().join("messy_project");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        // Pre-existing untidy legacy file at project root
+        std::fs::write(root_dir.join("tek0014_scope.png"), "png-bytes").unwrap();
+
+        let conn = open_file(&tmp.path().join("skel.db")).unwrap();
+        let p = sample_project(&conn, "P-SKEL", "SkelProj");
+        let r = add_project_root(&conn, &p.id, "main", true, "m1", &root_dir).unwrap();
+
+        let std_dirs = scaffold_standard_project_dirs(&conn, &p.id, &r.id, &root_dir).unwrap();
+        assert_eq!(std_dirs.len(), 7);
+        assert!(root_dir.join("01_Spec").is_dir());
+        assert!(root_dir.join("07_Deliverable").is_dir());
+        // Untidy legacy file is preserved untouched on disk
+        assert!(root_dir.join("tek0014_scope.png").is_file());
+
+        // Arbitrary top-level directory or loose root file must be rejected
+        assert!(fs_create_dir(&conn, &p.id, &r.id, &root_dir, "random_misc").is_err());
+        assert!(fs_create_file(&conn, &p.id, &r.id, &root_dir, "loose_notes.md", "hi").is_err());
+
+        // Standard root dir cannot be renamed, moved, or deleted
+        let spec_dir = &std_dirs[0];
+        assert!(fs_rename_or_move(&conn, &p.id, &root_dir, &spec_dir.id, "01_Spec/sub", false).is_err());
+        assert!(fs_delete_with_handler(&conn, &p.id, &root_dir, &spec_dir.id, true, |_| Ok(())).is_err());
+
+        // Register legacy file (like scanner does) and tidy it into 05_Test_Verify
+        let legacy = upsert_file_ref(
+            &conn,
+            &p.id,
+            &r.id,
+            "tek0014_scope.png",
+            false,
+            9,
+            None,
+            None,
+        )
+        .unwrap();
+        let tidied = fs_rename_or_move(
+            &conn,
+            &p.id,
+            &root_dir,
+            &legacy.id,
+            "05_Test_Verify/tek0014_scope.png",
+            false,
+        )
+        .unwrap();
+        assert_eq!(tidied.file.rel_path, "05_Test_Verify/tek0014_scope.png");
+        assert_eq!(tidied.file.role, "test_report");
+        assert!(root_dir.join("05_Test_Verify/tek0014_scope.png").is_file());
     }
 
     #[test]

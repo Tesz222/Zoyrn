@@ -65,29 +65,59 @@ describe('Zoyrn Frontend Core Contracts (T-14..T-18)', () => {
     expect(screen.queryByTestId('agent-proposal-card')).not.toBeInTheDocument();
   });
 
-  it('supports mindmap filesystem control: create folder/file, move, frozen lock, and trash delete', async () => {
+  it('enforces fixed 7-tier standard skeleton, legacy tidy-up, frozen lock, and opt-in wikilink/AI relation discovery', async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByTestId('nav-mindmap'));
     expect(screen.getByTestId('mindmap-root-node')).toBeInTheDocument();
+    expect(screen.getByTestId('mindmap-legacy-bucket')).toBeInTheDocument();
 
-    // Create new folder 04_firmware under project root
+    // Selecting locked standard root dir (01_Spec) shows skeleton protection notice
+    fireEvent.click(screen.getByTestId('mindmap-dir-d-std-proj-1-1'));
+    expect(screen.getByTestId('standard-root-lock-notice')).toBeInTheDocument();
+
+    // Create subfolder inside 03_Design (cannot create arbitrary root dir)
     await user.click(screen.getByTestId('btn-new-folder'));
-    await user.type(screen.getByTestId('fs-create-name-input'), '04_firmware');
+    await user.selectOptions(screen.getByTestId('fs-create-parent-select'), '03_Design');
+    await user.type(screen.getByTestId('fs-create-name-input'), 'fpga_rtl');
     await user.click(screen.getByTestId('fs-create-submit-btn'));
-    expect(screen.getByText('04_firmware')).toBeInTheDocument();
+    expect(screen.getAllByText('03_Design/fpga_rtl').length).toBeGreaterThanOrEqual(1);
 
-    // Create new file inside 04_firmware
+    // Create new file inside 03_Design/fpga_rtl
     await user.click(screen.getByTestId('btn-new-file'));
     await user.type(screen.getByTestId('fs-create-name-input'), 'adc_ctrl.v');
     await user.click(screen.getByTestId('fs-create-submit-btn'));
-    expect(screen.getByText('adc_ctrl.v')).toBeInTheDocument();
+    expect(screen.getAllByText('03_Design/fpga_rtl/adc_ctrl.v').length).toBeGreaterThanOrEqual(1);
+
+    // Tidy up legacy unfiled file into 05_Test_Verify -> removes 00 · 待整理旧文件 bucket
+    fireEvent.click(screen.getByTestId('mindmap-node-f-legacy-1'));
+    await user.selectOptions(screen.getByTestId('fs-move-target-select'), '05_Test_Verify');
+    await user.click(screen.getByTestId('fs-move-submit-btn'));
+    expect(screen.queryByTestId('mindmap-legacy-bucket')).not.toBeInTheDocument();
 
     // Frozen baseline file f-1 cannot be deleted directly
     fireEvent.click(screen.getByTestId('mindmap-node-f-1'));
     await user.click(screen.getByTestId('fs-delete-btn'));
     await user.click(screen.getByTestId('fs-delete-confirm-btn'));
     expect(await screen.findByTestId('fs-error-banner')).toHaveTextContent('定稿基线');
+
+    // Opt-in Obsidian [[wikilink]] & AI document relation discovery
+    await user.click(screen.getByTestId('btn-discover-relations'));
+    expect(screen.getByTestId('relation-discovery-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('ai-link-optin-checkbox')).not.toBeChecked();
+    expect(screen.getByTestId('btn-scan-ai-relations')).toBeDisabled();
+
+    // Pure offline wikilink scan finds explicit [[...]] proposals
+    await user.click(screen.getByTestId('btn-scan-wikilinks'));
+    expect(await screen.findByTestId('btn-accept-proposals')).toBeInTheDocument();
+
+    // Opt in to AI semantic reading scan & accept proposals into Mindmap + Backlinks
+    await user.click(screen.getByTestId('ai-link-optin-checkbox'));
+    expect(screen.getByTestId('btn-scan-ai-relations')).toBeEnabled();
+    await user.click(screen.getByTestId('btn-scan-ai-relations'));
+    await user.click(screen.getByTestId('btn-accept-proposals'));
+    fireEvent.click(screen.getByTestId('mindmap-node-f-1'));
+    expect(screen.getByTestId('inspector-backlinks')).toHaveTextContent('电源实测报告');
 
     // Right-click context menu on root node opens cleanly
     fireEvent.contextMenu(screen.getByTestId('mindmap-root-node'));

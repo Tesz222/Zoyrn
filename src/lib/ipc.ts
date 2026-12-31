@@ -11,8 +11,10 @@ import type {
   McpAuditDTO,
   ProjectDTO,
   QuickNoteDTO,
+  RelationProposalDTO,
   TodoDTO,
 } from '../types/zoyrn';
+import { createStandardDirNodes, discoverRelationsInBrowser } from './standardDirs';
 
 export interface ZoyrnInitialData {
   projects: ProjectDTO[];
@@ -79,53 +81,12 @@ export function createSeedData(): ZoyrnInitialData {
       },
     ],
     files: [
-      {
-        id: 'd-1',
-        projectId: 'proj-1',
-        rootId: 'r-1',
-        relPath: '01_spec',
-        displayAlias: '01_规格需求',
-        isDir: true,
-        lifecycle: 'living',
-        role: 'input_spec',
-        size: 0,
-        frozenTampered: false,
-        hidden: false,
-        updatedAt: '2026-12-28T09:00:00Z',
-      },
-      {
-        id: 'd-2',
-        projectId: 'proj-1',
-        rootId: 'r-1',
-        relPath: '02_spice',
-        displayAlias: '02_电路仿真',
-        isDir: true,
-        lifecycle: 'living',
-        role: 'sim_exp',
-        size: 0,
-        frozenTampered: false,
-        hidden: false,
-        updatedAt: '2026-12-30T10:15:00Z',
-      },
-      {
-        id: 'd-3',
-        projectId: 'proj-1',
-        rootId: 'r-1',
-        relPath: '03_report',
-        displayAlias: '03_测试报告',
-        isDir: true,
-        lifecycle: 'living',
-        role: 'test_report',
-        size: 0,
-        frozenTampered: false,
-        hidden: false,
-        updatedAt: '2026-12-30T10:20:00Z',
-      },
+      ...createStandardDirNodes('proj-1', 'r-1', '2026-12-28T09:00:00Z'),
       {
         id: 'f-1',
         projectId: 'proj-1',
         rootId: 'r-1',
-        relPath: '01_spec/adc_requirements_v2.md',
+        relPath: '01_Spec/adc_requirements_v2.md',
         displayAlias: 'ADC 系统指标需求书',
         isDir: false,
         lifecycle: 'frozen',
@@ -141,7 +102,7 @@ export function createSeedData(): ZoyrnInitialData {
         id: 'f-2',
         projectId: 'proj-1',
         rootId: 'r-1',
-        relPath: '02_spice/ldo_ripple_sim.cir',
+        relPath: '04_Sim_Exp/ldo_ripple_sim.cir',
         displayAlias: 'LDO 电源纹波 SPICE 仿真',
         isDir: false,
         lifecycle: 'living',
@@ -156,7 +117,7 @@ export function createSeedData(): ZoyrnInitialData {
         id: 'f-3',
         projectId: 'proj-1',
         rootId: 'r-1',
-        relPath: '03_report/power_test_20261230.md',
+        relPath: '05_Test_Verify/power_test_20261230.md',
         displayAlias: '电源实测报告 (RevB)',
         isDir: false,
         lifecycle: 'living',
@@ -164,14 +125,14 @@ export function createSeedData(): ZoyrnInitialData {
         size: 12900,
         frozenTampered: false,
         hidden: false,
-        note: '含示波器 20MHz 带宽限制实测数据',
+        note: '含示波器 20MHz 带宽限制实测数据，参见 [[adc_requirements_v2|ADC底噪指标]]',
         updatedAt: '2026-12-30T10:20:00Z',
       },
       {
         id: 'f-4',
         projectId: 'proj-1',
         rootId: 'r-1',
-        relPath: '03_report/scope_ldo_12mV.png',
+        relPath: '05_Test_Verify/scope_ldo_12mV.png',
         isDir: false,
         lifecycle: 'record',
         role: 'test_report',
@@ -181,24 +142,41 @@ export function createSeedData(): ZoyrnInitialData {
         updatedAt: '2026-12-30T09:50:00Z',
       },
       {
-        id: 'd-p2-1',
-        projectId: 'proj-2',
-        rootId: 'r-2',
-        relPath: '01_algo',
-        displayAlias: '01_滤波算法',
-        isDir: true,
+        id: 'f-5',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: '06_Issue_Change/ec_20261230_ldo_cap.md',
+        displayAlias: 'ECO 电源电容整改单',
+        isDir: false,
         lifecycle: 'living',
-        role: 'design_code',
-        size: 0,
+        role: 'change_issue',
+        size: 3800,
         frozenTampered: false,
         hidden: false,
-        updatedAt: '2026-12-29T18:00:00Z',
+        note: '针对 [[power_test_20261230|电源实测报告]] 的 18.4mV 纹波超标执行整改，并复核 ldo_ripple_sim.cir',
+        updatedAt: '2026-12-30T10:25:00Z',
       },
+      {
+        id: 'f-legacy-1',
+        projectId: 'proj-1',
+        rootId: 'r-1',
+        relPath: 'tek0014_unfiled_scope.png',
+        displayAlias: '待归档示波器旧截图',
+        isDir: false,
+        lifecycle: 'living',
+        role: 'reference',
+        size: 295000,
+        frozenTampered: false,
+        hidden: false,
+        note: '根目录遗留散乱文件，可在导图中拖拽归位至 05_Test_Verify',
+        updatedAt: '2026-12-27T15:10:00Z',
+      },
+      ...createStandardDirNodes('proj-2', 'r-2', '2026-12-29T18:00:00Z'),
       {
         id: 'f-p2-1',
         projectId: 'proj-2',
         rootId: 'r-2',
-        relPath: '01_algo/lms_denoise.py',
+        relPath: '03_Design/lms_denoise.py',
         displayAlias: 'LMS 自适应降噪脚本',
         isDir: false,
         lifecycle: 'living',
@@ -240,7 +218,7 @@ export function createSeedData(): ZoyrnInitialData {
         id: 'cq-1',
         projectId: 'proj-1',
         fileRefId: 'f-3',
-        relPath: '03_report/power_test_20261230.md',
+        relPath: '05_Test_Verify/power_test_20261230.md',
         diffPreview: '- 3.3V 纹波峰峰值: 18.4 mV\n+ 3.3V 纹波峰峰值: 11.2 mV (增加 22uF MLCC 后达标)\n+ 结论: 满足 ADC 模拟供电指标',
         sizeBytes: 12900,
         isLargeBinary: false,
@@ -253,7 +231,7 @@ export function createSeedData(): ZoyrnInitialData {
         id: 'cl-1',
         projectId: 'proj-1',
         fileRefId: 'f-2',
-        relPath: '02_spice/ldo_ripple_sim.cir',
+        relPath: '04_Sim_Exp/ldo_ripple_sim.cir',
         summary: '补充输出端 10uF+0.1uF 寄生 ESR 参数，收敛纹波仿真误差',
         bkCommitHash: 'a7f3c91',
         source: 'manual',
@@ -265,7 +243,7 @@ export function createSeedData(): ZoyrnInitialData {
         id: 't-1',
         projectId: 'proj-1',
         fileRefId: 'f-3',
-        fileRelPath: '03_report/power_test_20261230.md',
+        fileRelPath: '05_Test_Verify/power_test_20261230.md',
         title: '复测满载工况下 LDO 纹波与温升',
         note: '负载拉至 1.2A 持续 15 分钟记录热成像',
         done: false,
@@ -399,6 +377,55 @@ export function createSeedData(): ZoyrnInitialData {
       },
     ],
   };
+}
+
+export function createSeedFileContents(): Record<string, string> {
+  return {
+    'f-1': '# ADC 系统指标需求书 v2（定稿）\n\n- 模拟前端 3.3V 电源纹波峰峰值 <= 15 mV\n- 系统底噪 <= -110 dBFS\n',
+    'f-2': '* LDO 电源纹波 SPICE 仿真\n* 对应需求：adc_requirements_v2.md\n.tran 1u 10m\n.end\n',
+    'f-3':
+      '# 电源实测报告 (RevB)\n\n本轮测试对照 [[adc_requirements_v2|ADC底噪与纹波指标]] 执行，并复测 20MHz 带宽限制下的满载纹波（实测 11.2 mVpp）。\n',
+    'f-5':
+      '# ECO 电源电容整改单 (2026-12-30)\n\n针对 [[power_test_20261230|电源实测报告]] 中初测 18.4mV 偏高的问题，并联 22uF MLCC 后达标，已同步核对 ldo_ripple_sim.cir 仿真模型。\n',
+  };
+}
+
+export async function invokeDiscoverDocumentRelations(
+  projectId: string,
+  rootDir: string,
+  includeAi: boolean,
+  fallbackFiles: FileNodeDTO[],
+  fallbackContents: Record<string, string>,
+  existingRelations: FileRelationDTO[]
+): Promise<RelationProposalDTO[]> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<
+      Array<{
+        id: string;
+        source_ref_id: string;
+        source_rel_path: string;
+        target_ref_id: string;
+        target_rel_path: string;
+        relation_type: RelationProposalDTO['relationType'];
+        label: string;
+        evidence: string;
+        origin: RelationProposalDTO['origin'];
+      }>
+    >('discover_document_relations', { projectId, rootDir, includeAi });
+    return (Array.isArray(rows) ? rows : []).map((r) => ({
+      id: r.id,
+      sourceRefId: r.source_ref_id,
+      sourceRelPath: r.source_rel_path,
+      targetRefId: r.target_ref_id,
+      targetRelPath: r.target_rel_path,
+      relationType: r.relation_type,
+      label: r.label,
+      evidence: r.evidence,
+      origin: r.origin,
+    }));
+  }
+  return discoverRelationsInBrowser(fallbackFiles, fallbackContents, existingRelations, includeAi);
 }
 
 export function isTauriRuntime(): boolean {

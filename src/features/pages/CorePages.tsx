@@ -137,7 +137,10 @@ export const ProjectsPage: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
       <SoftCard>
-        <h1 style={{ margin: '0 0 16px', fontSize: 24, fontWeight: 600 }}>研发项目（方案 A 通用分类）</h1>
+        <h1 style={{ margin: '0 0 8px', fontSize: 24, fontWeight: 600 }}>研发项目（方案 A 通用分类）</h1>
+        <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--text-secondary)' }}>
+          新建或挂载任意项目文件夹时，Zoyrn 自动初始化固定 7 层标准目录骨架（<span className="font-mono-tech">01_Spec ~ 07_Deliverable</span>）；目录中原有散乱旧文件原地保留，并在导图中归入「00 · 待整理旧文件」待您拖拽归位。
+        </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();

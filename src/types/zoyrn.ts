@@ -70,6 +70,18 @@ export interface FileRelationDTO {
   label: string;
 }
 
+export interface RelationProposalDTO {
+  id: string;
+  sourceRefId: string;
+  sourceRelPath: string;
+  targetRefId: string;
+  targetRelPath: string;
+  relationType: RelationType;
+  label: string;
+  evidence: string;
+  origin: 'wikilink' | 'ai_inferred' | 'mcp';
+}
+
 export interface ChangeQueueDTO {
   id: string;
   projectId: string;

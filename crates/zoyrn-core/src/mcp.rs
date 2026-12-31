@@ -1,9 +1,10 @@
 use crate::db::{new_id, now_iso};
 use crate::error::{Result, ZoyrnError};
-use crate::{contacts, knowledge, library, projects, todos};
+use crate::{contacts, knowledge, library, projects, relations_ai, todos};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpConfig {
@@ -216,6 +217,7 @@ pub fn handle_mcp_request(
                 { "name": "zoyrn_list_todos", "description": "List todos" },
                 { "name": "zoyrn_list_library", "description": "List reference library items" },
                 { "name": "zoyrn_list_contacts", "description": "List contacts" },
+                { "name": "zoyrn_propose_relations", "description": "Read-only opt-in scanner for [[wikilinks]] and semantic document link proposals" },
                 { "name": "zoyrn_add_todo", "description": "Create a todo (requires write mode)" },
                 { "name": "zoyrn_add_knowledge", "description": "Create a knowledge doc (requires write mode)" }
             ]
@@ -228,6 +230,24 @@ pub fn handle_mcp_request(
                 "zoyrn_list_todos" => json!({ "data": todos::list_todos(conn, None).unwrap_or_default() }),
                 "zoyrn_list_library" => json!({ "data": library::list_library_items(conn, None, None).unwrap_or_default() }),
                 "zoyrn_list_contacts" => json!({ "data": contacts::list_contacts(conn).unwrap_or_default() }),
+                "zoyrn_propose_relations" => {
+                    let project_id = args["project_id"].as_str().unwrap_or("");
+                    let root_dir = args["root_dir"].as_str().unwrap_or("");
+                    let include_ai = args["include_ai"].as_bool().unwrap_or(false);
+                    if project_id.is_empty() || root_dir.is_empty() {
+                        json!({ "isError": true, "message": "project_id and root_dir are required" })
+                    } else {
+                        match relations_ai::discover_relation_proposals(
+                            conn,
+                            project_id,
+                            Path::new(root_dir),
+                            include_ai,
+                        ) {
+                            Ok(proposals) => json!({ "proposals": proposals }),
+                            Err(e) => json!({ "isError": true, "message": e.to_string() }),
+                        }
+                    }
+                }
                 "zoyrn_add_todo" => {
                     if cfg.mode != "write" {
                         json!({ "isError": true, "message": "Write tools require mcpMode=write" })

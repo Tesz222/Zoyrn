@@ -35,16 +35,29 @@ test.describe('Zoyrn V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('quick-preview-drawer')).toBeHidden();
 
-    // Verify mindmap filesystem create folder + frozen baseline lock guard
+    // Verify fixed 7-tier standard skeleton, legacy bucket, subfolder creation + frozen baseline lock guard
+    await expect(page.getByTestId('mindmap-legacy-bucket')).toBeVisible();
     await page.getByTestId('btn-new-folder').click();
-    await page.getByTestId('fs-create-name-input').fill('04_fpga_rtl');
+    await page.getByTestId('fs-create-parent-select').selectOption('03_Design');
+    await page.getByTestId('fs-create-name-input').fill('fpga_rtl');
     await page.getByTestId('fs-create-submit-btn').click();
-    await expect(page.getByText('04_fpga_rtl').first()).toBeVisible();
+    await expect(page.getByText('03_Design/fpga_rtl').first()).toBeVisible();
 
     await page.getByTestId('mindmap-node-f-1').click();
     await page.getByTestId('fs-delete-btn').click();
     await page.getByTestId('fs-delete-confirm-btn').click();
     await expect(page.getByTestId('fs-error-banner')).toContainText('定稿基线');
+
+    // Verify opt-in [[wikilink]] & AI document relation discovery drawer
+    await page.getByTestId('btn-discover-relations').click();
+    await expect(page.getByTestId('relation-discovery-panel')).toBeVisible();
+    await expect(page.getByTestId('btn-scan-ai-relations')).toBeDisabled();
+    await page.getByTestId('btn-scan-wikilinks').click();
+    await expect(page.getByTestId('btn-accept-proposals')).toBeVisible();
+    await page.getByTestId('ai-link-optin-checkbox').check();
+    await page.getByTestId('btn-scan-ai-relations').click();
+    await page.getByTestId('btn-accept-proposals').click();
+    await page.getByTestId('btn-discover-relations').click();
 
     // Verify Mindmap right-click context menu & _bk sync
     await page.getByTestId('mindmap-root-node').click({ button: 'right' });

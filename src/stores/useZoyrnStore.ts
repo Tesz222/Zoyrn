@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import {
   createSeedData,
+  createSeedFileContents,
+  invokeDiscoverDocumentRelations,
   invokeFsCreateDir,
   invokeFsCreateFile,
   invokeFsDeleteToTrash,
@@ -13,6 +15,13 @@ import {
   invokeSyncShadowBk,
   normalizePosixRelPath,
 } from '../lib/ipc';
+import {
+  createStandardDirNodes,
+  inferRoleFromStandardPath,
+  isStandardRootDir,
+  STANDARD_PROJECT_DIRS,
+  validateUnderStandardSkeleton,
+} from '../lib/standardDirs';
 import type {
   ChangeLogDTO,
   ChangeQueueDTO,
@@ -30,6 +39,7 @@ import type {
   PrimaryNavId,
   ProjectDTO,
   QuickNoteDTO,
+  RelationProposalDTO,
   RelationType,
   SearchHitDTO,
   TodoDTO,
@@ -66,7 +76,7 @@ const NAV_ORDER_STORAGE_KEY = 'zoyrn_nav_order_v1';
 const SIDEBAR_WIDTH_STORAGE_KEY = 'zoyrn_sidebar_width_v1';
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'zoyrn_sidebar_collapsed_v1';
 const THEME_STORAGE_KEY = 'zoyrn_theme_v1';
-const WORKSPACE_STORAGE_KEY = 'zoyrn_workspace_v12';
+const WORKSPACE_STORAGE_KEY = 'zoyrn_workspace_v16';
 
 function loadNavOrder(): PrimaryNavId[] {
   try {
@@ -190,6 +200,9 @@ interface ZoyrnState {
   focusFilter: FocusFilterMode;
   undoStack: MindmapSnapshot[];
   redoStack: MindmapSnapshot[];
+  aiLinkOptIn: boolean;
+  relationProposals: RelationProposalDTO[];
+  discoveringRelations: boolean;
 
   changeQueue: ChangeQueueDTO[];
   changeLogs: ChangeLogDTO[];
@@ -272,6 +285,11 @@ interface ZoyrnState {
   ) => void;
   toggleHideSelectedFile: () => void;
   addRelation: (sourceId: string, targetId: string, type: RelationType, label: string) => void;
+  setAiLinkOptIn: (enabled: boolean) => void;
+  discoverRelations: (includeAi: boolean) => Promise<RelationProposalDTO[]>;
+  acceptRelationProposals: (ids: string[]) => void;
+  dismissRelationProposal: (id: string) => void;
+  clearRelationProposals: () => void;
   undoMindmap: () => void;
   redoMindmap: () => void;
 
@@ -332,7 +350,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
   projects: initialProjects,
   selectedProjectId: initialProjects[0]?.id ?? '',
   files: initialFiles,
-  fileContents: persisted?.fileContents ?? {},
+  fileContents: persisted?.fileContents && Object.keys(persisted.fileContents).length > 0
+    ? persisted.fileContents
+    : createSeedFileContents(),
   relations: persisted?.relations ?? seed.relations,
   selectedFileId: initialFiles.find((f) => !f.isDir)?.id ?? null,
   mindmapLayout: 'split-lr',
@@ -342,6 +362,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
   focusFilter: 'all',
   undoStack: [],
   redoStack: [],
+  aiLinkOptIn: false,
+  relationProposals: [],
+  discoveringRelations: false,
 
   changeQueue: seed.changeQueue,
   changeLogs: persisted?.changeLogs ?? seed.changeLogs,
@@ -449,6 +472,7 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     const cleanRoot = input.rootDir?.trim().replace(/\\/g, '/').replace(/\/+$/, '');
     const defaultRoot = `E:/Work/${input.name.trim().replace(/\s+/g, '_')}`;
     const finalRoot = cleanRoot || defaultRoot;
+    const now = new Date().toISOString();
     const next: ProjectDTO = {
       id,
       code: input.code.trim() || `PRJ-${Date.now().toString().slice(-4)}`,
@@ -462,10 +486,15 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
       bkLargeFileMb: 20,
       rootCount: 1,
       pendingChanges: 0,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     };
-    set((s) => ({ projects: [next, ...s.projects], selectedProjectId: id }));
-    get().showToast(`已创建项目 ${next.code} 并绑定目录 ${finalRoot}`);
+    const stdDirs = createStandardDirNodes(id, 'r-1', now);
+    set((s) => ({
+      projects: [next, ...s.projects],
+      files: [...s.files, ...stdDirs],
+      selectedProjectId: id,
+    }));
+    get().showToast(`已创建项目 ${next.code} 并初始化 7 层标准目录骨架（01_Spec ~ 07_Deliverable）`);
   },
 
   mountProjectDirectory: async (projectId, absDirPath) => {
@@ -483,25 +512,12 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
           nextProjectFiles = res.files.map((f) => ({ ...f, projectId }));
         } else if (nextProjectFiles.length === 0) {
           nextProjectFiles = [
-            {
-              id: `d-${Date.now()}-1`,
-              projectId,
-              rootId: 'r-1',
-              relPath: '01_spec',
-              displayAlias: '01_规格需求',
-              isDir: true,
-              lifecycle: 'living',
-              role: 'input_spec',
-              size: 0,
-              frozenTampered: false,
-              hidden: false,
-              updatedAt: now,
-            },
+            ...createStandardDirNodes(projectId, 'r-1', now),
             {
               id: `f-${Date.now()}-1`,
               projectId,
               rootId: 'r-1',
-              relPath: '01_spec/README.md',
+              relPath: '01_Spec/README.md',
               displayAlias: '项目说明文档',
               isDir: false,
               lifecycle: 'living',
@@ -513,6 +529,27 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
             },
           ];
         }
+        // Guarantee all 7 canonical standard dirs are present while keeping legacy files untouched
+        const existingRelSet = new Set(nextProjectFiles.map((f) => f.relPath));
+        STANDARD_PROJECT_DIRS.forEach((spec, idx) => {
+          if (!existingRelSet.has(spec.dirName)) {
+            nextProjectFiles.push({
+              id: `d-std-${projectId}-${idx + 1}`,
+              projectId,
+              rootId: 'r-1',
+              relPath: spec.dirName,
+              displayAlias: spec.label,
+              isDir: true,
+              lifecycle: 'living',
+              role: spec.defaultRole,
+              size: 0,
+              frozenTampered: false,
+              hidden: false,
+              note: spec.description,
+              updatedAt: now,
+            });
+          }
+        });
         return {
           projects: st.projects.map((p) =>
             p.id === projectId
@@ -523,7 +560,7 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
         };
       });
       get().showToast(
-        `已挂载目录 ${normRoot}（扫描 ${res.scannedFiles} 文件，忽略 ${res.ignoredEntries} 项，耗时 ${res.elapsedMs}ms）`
+        `已挂载目录 ${normRoot} 并就绪 01~07 标准目录骨架（扫描 ${res.scannedFiles} 文件，耗时 ${res.elapsedMs}ms）`
       );
       return { ok: true };
     } catch (err) {
@@ -581,8 +618,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
       projects: fresh.projects,
       selectedProjectId: fresh.projects[0]?.id ?? '',
       files: fresh.files,
-      fileContents: {},
+      fileContents: createSeedFileContents(),
       relations: fresh.relations,
+      relationProposals: [],
       selectedFileId: fresh.files.find((f) => !f.isDir)?.id ?? null,
       changeQueue: fresh.changeQueue,
       changeLogs: fresh.changeLogs,
@@ -619,6 +657,8 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     const rawPath = parentRelPath ? `${parentRelPath}/${cleanName}` : cleanName;
     const norm = normalizePosixRelPath(rawPath);
     if (!norm.ok) return { ok: false, error: norm.error };
+    const skelCheck = validateUnderStandardSkeleton(norm.path, true);
+    if (!skelCheck.ok) return { ok: false, error: skelCheck.error };
 
     const project = s.projects.find((p) => p.id === s.selectedProjectId);
     if (!project) return { ok: false, error: '未选择项目' };
@@ -643,7 +683,7 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
       relPath: norm.path,
       isDir: true,
       lifecycle: 'living',
-      role: 'design_code',
+      role: inferRoleFromStandardPath(norm.path) ?? 'design_code',
       size: 0,
       frozenTampered: false,
       hidden: false,
@@ -682,6 +722,8 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     const rawPath = parentRelPath ? `${parentRelPath}/${cleanName}` : cleanName;
     const norm = normalizePosixRelPath(rawPath);
     if (!norm.ok) return { ok: false, error: norm.error };
+    const skelCheck = validateUnderStandardSkeleton(norm.path, false);
+    if (!skelCheck.ok) return { ok: false, error: skelCheck.error };
 
     const project = s.projects.find((p) => p.id === s.selectedProjectId);
     if (!project) return { ok: false, error: '未选择项目' };
@@ -715,7 +757,7 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
           relPath: parentPath,
           isDir: true,
           lifecycle: 'living',
-          role: 'design_code',
+          role: inferRoleFromStandardPath(parentPath) ?? 'design_code',
           size: 0,
           frozenTampered: false,
           hidden: false,
@@ -731,7 +773,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
       relPath: norm.path,
       isDir: false,
       lifecycle: 'living',
-      role: norm.path.endsWith('.md') ? 'input_spec' : norm.path.endsWith('.cir') ? 'sim_exp' : 'design_code',
+      role:
+        inferRoleFromStandardPath(norm.path) ??
+        (norm.path.endsWith('.md') ? 'input_spec' : norm.path.endsWith('.cir') ? 'sim_exp' : 'design_code'),
       size: new Blob([content]).size,
       frozenTampered: false,
       hidden: false,
@@ -771,6 +815,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     }
     const target = s.files.find((f) => f.id === fileId);
     if (!target) return { ok: false, error: '未找到目标节点' };
+    if (isStandardRootDir(target.relPath)) {
+      return { ok: false, error: `🔒 标准根目录「${target.relPath}」受规范骨架锁定，禁止重命名或移动` };
+    }
     const project = s.projects.find((p) => p.id === target.projectId);
     if (!project) return { ok: false, error: '未找到所属项目' };
 
@@ -794,6 +841,8 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     const norm = normalizePosixRelPath(newRawRelPath);
     if (!norm.ok) return { ok: false, error: norm.error };
     if (norm.path === target.relPath) return { ok: true };
+    const skelCheck = validateUnderStandardSkeleton(norm.path, false);
+    if (!skelCheck.ok) return { ok: false, error: skelCheck.error };
 
     if (target.isDir && norm.path.startsWith(`${target.relPath}/`)) {
       return { ok: false, error: '不能将文件夹移动到自身子目录内' };
@@ -820,14 +869,21 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
 
     const now = new Date().toISOString();
     const oldPrefix = `${target.relPath}/`;
+    const newRole = inferRoleFromStandardPath(norm.path);
     let cascaded = 0;
     const nextFiles = s.files.map((f) => {
       if (f.id === target.id) {
-        return { ...f, relPath: norm.path, updatedAt: now };
+        return { ...f, relPath: norm.path, role: newRole ?? f.role, updatedAt: now };
       }
       if (target.isDir && f.projectId === target.projectId && f.relPath.startsWith(oldPrefix)) {
         cascaded += 1;
-        return { ...f, relPath: `${norm.path}/${f.relPath.slice(oldPrefix.length)}`, updatedAt: now };
+        const childPath = `${norm.path}/${f.relPath.slice(oldPrefix.length)}`;
+        return {
+          ...f,
+          relPath: childPath,
+          role: inferRoleFromStandardPath(childPath) ?? f.role,
+          updatedAt: now,
+        };
       }
       return f;
     });
@@ -863,6 +919,9 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     }
     const target = s.files.find((f) => f.id === fileId);
     if (!target) return { ok: false, error: '未找到目标节点' };
+    if (isStandardRootDir(target.relPath)) {
+      return { ok: false, error: `🔒 标准根目录「${target.relPath}」受规范骨架保护，禁止删除` };
+    }
     const project = s.projects.find((p) => p.id === target.projectId);
     if (!project) return { ok: false, error: '未找到所属项目' };
 
@@ -965,6 +1024,90 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
       relations: [...s.relations, rel],
     });
   },
+
+  setAiLinkOptIn: (enabled) => set({ aiLinkOptIn: enabled }),
+
+  discoverRelations: async (includeAi) => {
+    const s = get();
+    const project = s.projects.find((p) => p.id === s.selectedProjectId);
+    if (!project) return [];
+    set({ discoveringRelations: true });
+    try {
+      const rootDir =
+        project.rootDir || (project.bkDir ? project.bkDir.replace(/_bk$/, '') : `E:/Work/${project.name}`);
+      const projFiles = s.files.filter((f) => f.projectId === project.id);
+      const projRels = s.relations.filter((r) => r.projectId === project.id);
+      const proposals = await invokeDiscoverDocumentRelations(
+        project.id,
+        rootDir,
+        includeAi,
+        projFiles,
+        s.fileContents,
+        projRels
+      );
+      set({ relationProposals: proposals, discoveringRelations: false });
+      get().showToast(
+        proposals.length > 0
+          ? `发现 ${proposals.length} 条文档关联建议，请勾选确认后写入导图`
+          : '未发现新的未建连线文档关联'
+      );
+      return proposals;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({ discoveringRelations: false });
+      get().showToast(`关联扫描失败：${msg}`);
+      return [];
+    }
+  },
+
+  acceptRelationProposals: (ids) => {
+    const s = get();
+    const idSet = new Set(ids);
+    const chosen = s.relationProposals.filter((p) => idSet.has(p.id));
+    if (chosen.length === 0) return;
+    const existingPairs = new Set(s.relations.map((r) => `${r.sourceRefId}->${r.targetRefId}`));
+    const now = new Date().toISOString();
+    const added: FileRelationDTO[] = [];
+    chosen.forEach((p, idx) => {
+      const key = `${p.sourceRefId}->${p.targetRefId}`;
+      if (!existingPairs.has(key) && p.sourceRefId !== p.targetRefId) {
+        existingPairs.add(key);
+        added.push({
+          id: `rel-prop-${Date.now()}-${idx}`,
+          projectId: s.selectedProjectId,
+          sourceRefId: p.sourceRefId,
+          targetRefId: p.targetRefId,
+          relationType: p.relationType,
+          label: p.label,
+        });
+      }
+    });
+    const snapshot: MindmapSnapshot = { files: s.files, relations: s.relations };
+    set({
+      undoStack: [...s.undoStack.slice(-29), snapshot],
+      redoStack: [],
+      relations: [...s.relations, ...added],
+      relationProposals: s.relationProposals.filter((p) => !idSet.has(p.id)),
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: s.selectedProjectId,
+          fileRefId: added[0]?.sourceRefId ?? 'relations',
+          relPath: chosen.map((c) => c.sourceRelPath).join(', '),
+          summary: `采纳 ${added.length} 条文档双链/AI关联建议`,
+          source: chosen.some((c) => c.origin === 'ai_inferred') ? 'agent' : 'manual',
+          createdAt: now,
+        },
+        ...s.changeLogs,
+      ],
+    });
+    get().showToast(`已采纳 ${added.length} 条文档关联并绘制至思维导图`);
+  },
+
+  dismissRelationProposal: (id) =>
+    set((s) => ({ relationProposals: s.relationProposals.filter((p) => p.id !== id) })),
+
+  clearRelationProposals: () => set({ relationProposals: [] }),
 
   undoMindmap: () => {
     const s = get();
