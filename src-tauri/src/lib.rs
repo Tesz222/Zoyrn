@@ -227,8 +227,12 @@ fn fs_delete_to_trash(
 }
 
 #[tauri::command]
-fn lan_scan_start(cidr: String, ports: Vec<u16>) -> Result<Vec<LanHost>, String> {
-    lan_scan::scan_private_lan(&cidr, &ports, 200).map_err(|e| e.to_string())
+async fn lan_scan_start(cidr: String, ports: Vec<u16>) -> Result<Vec<LanHost>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        lan_scan::scan_private_lan(&cidr, &ports, 180).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("内网检索后台任务异常: {e}"))?
 }
 
 #[tauri::command]

@@ -133,9 +133,14 @@ pub fn resolve_bk_dir(
 }
 
 fn run_git(bk_dir: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(bk_dir)
+    let mut cmd = Command::new("git");
+    cmd.args(args).current_dir(bk_dir);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| SloganError::Git(format!("failed to invoke git: {e}")))?;
     if !output.status.success() {

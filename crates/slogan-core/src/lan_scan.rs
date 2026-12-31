@@ -93,7 +93,14 @@ pub fn read_system_arp_table() -> HashMap<String, String> {
     if let Ok(raw) = std::fs::read_to_string("/proc/net/arp") {
         return parse_arp_table(&raw);
     }
-    if let Ok(out) = Command::new("arp").arg("-a").output() {
+    let mut cmd = Command::new("arp");
+    cmd.arg("-a");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    if let Ok(out) = cmd.output() {
         let raw = String::from_utf8_lossy(&out.stdout);
         return parse_arp_table(&raw);
     }

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { computeMindmapLayout } from '../features/mindmap/layout';
-import { isPrivateCidr } from '../lib/ipc';
+import { isPrivateCidr, normalizeLanHost } from '../lib/ipc';
 import { sanitizeRenderedHtml } from '../lib/sanitize';
 
 describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
@@ -155,6 +155,23 @@ describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
     expect(screen.getByTestId('lan-auto-import-toggle')).toBeChecked();
     await user.click(screen.getByTestId('lan-scan-start-btn'));
     expect((await screen.findAllByText('已同步至通讯录')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('normalizes Rust snake_case LanHost payload without crashing on open_ports', () => {
+    const mapped = normalizeLanHost({
+      ip: '192.168.1.50',
+      hostname: null,
+      mac: '00:1E:10:AA:BB:CC',
+      vendor: 'Huawei',
+      open_ports: [22, 80],
+      rtt_ms: 5,
+    });
+    expect(mapped.openPorts).toEqual([22, 80]);
+    expect(mapped.rttMs).toBe(5);
+    expect(mapped.hostname).toBeUndefined();
+
+    const empty = normalizeLanHost({ ip: '192.168.1.51' });
+    expect(empty.openPorts).toEqual([]);
   });
 
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {

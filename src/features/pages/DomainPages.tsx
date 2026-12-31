@@ -701,7 +701,7 @@ export const ContactsPage: React.FC = () => {
                       <span className="font-mono-tech" style={{ fontSize: 12 }}>{h.mac || '跨网段/未知'}</span>
                       <span style={{ fontSize: 12 }}>{h.vendor || '未知厂商'}</span>
                       <span className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        端口: {h.openPorts.join(', ') || 'ARP在线'}
+                        端口: {(h.openPorts ?? []).join(', ') || 'ARP在线'}
                       </span>
                     </div>
                     {alreadySynced ? (

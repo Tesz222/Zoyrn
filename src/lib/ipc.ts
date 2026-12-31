@@ -753,6 +753,33 @@ export async function invokeScanKnowledgeDir(dir: string): Promise<ScannedKnowle
   ];
 }
 
+export interface RawRustLanHost {
+  ip: string;
+  hostname?: string | null;
+  mac?: string | null;
+  vendor?: string | null;
+  open_ports?: number[];
+  openPorts?: number[];
+  rtt_ms?: number | null;
+  rttMs?: number | null;
+}
+
+export function normalizeLanHost(raw: RawRustLanHost): LanHostDTO {
+  const ports = Array.isArray(raw.openPorts)
+    ? raw.openPorts
+    : Array.isArray(raw.open_ports)
+    ? raw.open_ports
+    : [];
+  return {
+    ip: raw.ip,
+    hostname: raw.hostname ?? undefined,
+    mac: raw.mac ?? undefined,
+    vendor: raw.vendor ?? undefined,
+    openPorts: ports,
+    rttMs: raw.rttMs ?? raw.rtt_ms ?? undefined,
+  };
+}
+
 /** Simulated / Tauri-bridged IPOP LAN scanner */
 export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanHostDTO[]> {
   const check = isPrivateCidr(cidr);
@@ -761,7 +788,8 @@ export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanH
   }
   if (isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    return invoke<LanHostDTO[]>('lan_scan_start', { cidr, ports });
+    const rows = await invoke<RawRustLanHost[]>('lan_scan_start', { cidr, ports });
+    return (Array.isArray(rows) ? rows : []).map(normalizeLanHost);
   }
   // Deterministic mock scan for browser/Vitest/Playwright verification
   const prefix = cidr.split('.').slice(0, 3).join('.');
