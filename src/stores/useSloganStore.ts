@@ -59,8 +59,47 @@ export const NAV_LABELS: Record<NavRouteId, string> = {
 };
 
 const HIDDEN_NAV_STORAGE_KEY = 'slogan_hidden_nav_v1';
+const NAV_ORDER_STORAGE_KEY = 'slogan_nav_order_v1';
+const SIDEBAR_WIDTH_STORAGE_KEY = 'slogan_sidebar_width_v1';
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'slogan_sidebar_collapsed_v1';
 const THEME_STORAGE_KEY = 'slogan_theme_v1';
 const WORKSPACE_STORAGE_KEY = 'slogan_workspace_v12';
+
+function loadNavOrder(): PrimaryNavId[] {
+  try {
+    const raw = localStorage.getItem(NAV_ORDER_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_PRIMARY_NAV_ORDER];
+    const parsed = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === DEFAULT_PRIMARY_NAV_ORDER.length &&
+      DEFAULT_PRIMARY_NAV_ORDER.every((id) => parsed.includes(id))
+    ) {
+      return parsed as PrimaryNavId[];
+    }
+    return [...DEFAULT_PRIMARY_NAV_ORDER];
+  } catch {
+    return [...DEFAULT_PRIMARY_NAV_ORDER];
+  }
+}
+
+function loadSidebarWidth(): number {
+  try {
+    const v = Number(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+    if (Number.isFinite(v) && v >= 180 && v <= 360) return v;
+    return 236;
+  } catch {
+    return 236;
+  }
+}
+
+function loadSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 interface PersistedWorkspace {
   projects: ProjectDTO[];
@@ -125,6 +164,8 @@ interface SloganState {
   activeRoute: NavRouteId;
   navOrder: PrimaryNavId[];
   hiddenNavIds: PrimaryNavId[];
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
   theme: 'light' | 'dark';
 
   projects: ProjectDTO[];
@@ -168,6 +209,11 @@ interface SloganState {
   // Actions
   setRoute: (route: NavRouteId) => void;
   toggleNavHidden: (id: PrimaryNavId) => void;
+  reorderNav: (fromId: PrimaryNavId, toId: PrimaryNavId) => void;
+  resetNavOrder: () => void;
+  setSidebarWidth: (width: number) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  toggleSidebarCollapsed: () => void;
   setTheme: (theme: 'light' | 'dark') => void;
   selectProject: (id: string) => void;
   createProject: (input: {
@@ -259,8 +305,10 @@ const initialFiles = persisted?.files?.length ? persisted.files : seed.files;
 
 export const useSloganStore = create<SloganState>((set, get) => ({
   activeRoute: 'todos',
-  navOrder: [...DEFAULT_PRIMARY_NAV_ORDER],
+  navOrder: loadNavOrder(),
   hiddenNavIds: loadHiddenNav(),
+  sidebarWidth: loadSidebarWidth(),
+  sidebarCollapsed: loadSidebarCollapsed(),
   theme: initialTheme,
 
   projects: initialProjects,
@@ -311,6 +359,54 @@ export const useSloganStore = create<SloganState>((set, get) => ({
       /* ignore */
     }
     set({ hiddenNavIds: next });
+  },
+
+  reorderNav: (fromId, toId) => {
+    if (fromId === toId) return;
+    const cur = [...get().navOrder];
+    const fromIdx = cur.indexOf(fromId);
+    const toIdx = cur.indexOf(toId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = cur.splice(fromIdx, 1);
+    cur.splice(toIdx, 0, moved);
+    try {
+      localStorage.setItem(NAV_ORDER_STORAGE_KEY, JSON.stringify(cur));
+    } catch {
+      /* ignore */
+    }
+    set({ navOrder: cur });
+  },
+
+  resetNavOrder: () => {
+    try {
+      localStorage.removeItem(NAV_ORDER_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    set({ navOrder: [...DEFAULT_PRIMARY_NAV_ORDER] });
+  },
+
+  setSidebarWidth: (width) => {
+    const clamped = Math.round(Math.min(360, Math.max(180, width)));
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clamped));
+    } catch {
+      /* ignore */
+    }
+    set({ sidebarWidth: clamped });
+  },
+
+  setSidebarCollapsed: (collapsed) => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    set({ sidebarCollapsed: collapsed });
+  },
+
+  toggleSidebarCollapsed: () => {
+    get().setSidebarCollapsed(!get().sidebarCollapsed);
   },
 
   setTheme: (theme) => {

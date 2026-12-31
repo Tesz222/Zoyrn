@@ -12,6 +12,14 @@ test.describe('Slogan V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     const cleaned = texts.map((t) => t.replace(/Alt\+\d+/, '').trim());
     expect(cleaned).toEqual(['待办', '项目', '导图', '工作台', '知识库', '资料库', '通讯录', '智能体']);
 
+    // Verify sidebar collapse to icon-only rail (56px) and expand back
+    await page.getByTestId('sidebar-collapse-btn').click();
+    await expect(page.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'true');
+    const collapsedBox = await page.getByTestId('app-sidebar').boundingBox();
+    expect(collapsedBox?.width).toBeLessThanOrEqual(60);
+    await page.getByTestId('sidebar-collapse-btn').click();
+    await expect(page.getByTestId('app-sidebar')).toHaveAttribute('data-collapsed', 'false');
+
     // 2. Navigate to 导图 (Mindmap), verify real ReactFlow canvas, layout, group-by, FS controls & preview
     await page.getByTestId('nav-mindmap').click();
     await expect(page.getByTestId('mindmap-canvas')).toBeVisible();

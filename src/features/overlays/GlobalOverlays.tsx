@@ -368,6 +368,7 @@ export const GlobalOverlays: React.FC = () => {
             </div>
             <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 2 }}>
               <li><code>Alt+1 ~ Alt+8</code>：切换 8 大主导航</li>
+              <li><code>Ctrl+B / Ctrl+\</code>：收起 / 展开侧边栏为窄边图标栏</li>
               <li><code>Ctrl+F / Ctrl+K</code>：全局穿透搜索</li>
               <li><code>Ctrl+J</code>：展开/收起浮动 Agent 小窗</li>
               <li><code>Space</code>：导图文件空格快览</li>

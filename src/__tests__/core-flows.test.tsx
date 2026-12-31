@@ -109,6 +109,23 @@ describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
     expect((await screen.findAllByText(/E:\/Work\/ADC_RevC_bk/)).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('supports collapsing sidebar into icon-only narrow rail and drag-resizing', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const sidebar = screen.getByTestId('app-sidebar');
+    expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+
+    // Collapse to icon-only rail
+    await user.click(screen.getByTestId('sidebar-collapse-btn'));
+    expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+    expect(screen.getByTestId('nav-todos').textContent?.trim()).toBe('');
+
+    // Double-click resizer restores expanded default width
+    fireEvent.doubleClick(screen.getByTestId('sidebar-resizer'));
+    expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+    expect(screen.getByTestId('nav-todos').textContent).toContain('待办');
+  });
+
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {
     const dirty =
       '<p>Safe</p><script>window.pwn=1</script><img src="x" onerror="alert(1)" /><a href="javascript:alert(2)">bad</a>';

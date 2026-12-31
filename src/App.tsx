@@ -20,6 +20,8 @@ export const App: React.FC = () => {
     activeRoute,
     navOrder,
     hiddenNavIds,
+    sidebarWidth,
+    sidebarCollapsed,
     changeQueue,
     selectedFileId,
     previewFileId,
@@ -30,6 +32,7 @@ export const App: React.FC = () => {
     setChangeQueueOpen,
     setAgentDockOpen,
     setShortcutHelpOpen,
+    toggleSidebarCollapsed,
     toggleHideSelectedFile,
     undoMindmap,
     redoMindmap,
@@ -51,6 +54,11 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setAgentDockOpen(!agentDockOpen);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'b' || e.key === '\\')) {
+        e.preventDefault();
+        toggleSidebarCollapsed();
         return;
       }
       if (e.altKey && e.key >= '1' && e.key <= '8') {
@@ -103,12 +111,18 @@ export const App: React.FC = () => {
     setRoute,
     setSearchOpen,
     setShortcutHelpOpen,
+    toggleSidebarCollapsed,
     toggleHideSelectedFile,
     undoMindmap,
   ]);
 
+  const effectiveSidebarWidth = sidebarCollapsed ? '56px' : `${sidebarWidth}px`;
+
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      style={{ '--sidebar-width': effectiveSidebarWidth } as React.CSSProperties}
+    >
       <a href="#main-content" className="skip-link">
         跳转至主内容区
       </a>
