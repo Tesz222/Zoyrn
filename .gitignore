@@ -23,3 +23,6 @@
 Thumbs.db
 .vscode/
 .idea/
+
+# Local process artifacts (stored in Zoyrn_Files)
+.taiyi/
