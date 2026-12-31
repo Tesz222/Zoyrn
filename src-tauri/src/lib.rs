@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 use serde::Serialize;
-use slogan_core::{
+use zoyrn_core::{
     db,
     files::{self, FileRef},
     fs_ops::{
@@ -132,7 +132,7 @@ fn sync_project_shadow_bk(
         None,
         threshold_bytes,
         if commit_message.trim().is_empty() {
-            "Slogan shadow backup sync"
+            "Zoyrn shadow backup sync"
         } else {
             commit_message.trim()
         },
@@ -258,9 +258,9 @@ pub fn run() {
             let data_dir = app
                 .path()
                 .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("slogan"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("zoyrn"));
             std::fs::create_dir_all(&data_dir)?;
-            let conn = db::open_file(&data_dir.join("slogan.db"))
+            let conn = db::open_file(&data_dir.join("zoyrn.db"))
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             app.manage(AppState {
                 db: Mutex::new(conn),
@@ -281,5 +281,5 @@ pub fn run() {
             scan_knowledge_dir,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Slogan desktop application");
+        .expect("error while running Zoyrn desktop application");
 }

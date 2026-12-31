@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    slogan_desktop_lib::run();
+    zoyrn_desktop_lib::run();
 }

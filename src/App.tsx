@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Search, GitCommitHorizontal, HelpCircle } from 'lucide-react';
-import { NAV_LABELS, useSloganStore } from './stores/useSloganStore';
+import { NAV_LABELS, useZoyrnStore } from './stores/useZoyrnStore';
 import { Sidebar } from './features/nav/Sidebar';
 import { MindmapPage } from './features/mindmap/MindmapPage';
 import {
@@ -36,7 +36,7 @@ export const App: React.FC = () => {
     toggleHideSelectedFile,
     undoMindmap,
     redoMindmap,
-  } = useSloganStore();
+  } = useZoyrnStore();
 
   const pendingChanges = changeQueue.filter((q) => q.status === 'pending').length;
 

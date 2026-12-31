@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, Archive, Lock, AlertTriangle } from 'lucide-react';
-import type { FileLifecycle } from '../types/slogan';
+import type { FileLifecycle } from '../types/zoyrn';
 
 export const RaisedButton: React.FC<
   React.ButtonHTMLAttributes<HTMLButtonElement> & {

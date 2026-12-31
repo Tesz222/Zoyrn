@@ -1,12 +1,12 @@
 {
   "engine": "taiyi-local-protocol",
-  "project": "Slogan",
-  "project_root": "E:/Projects_Hermes/03_Personal_Projects/Slogan",
-  "process_files_dir": "E:/Projects_Hermes/03_Personal_Projects/Slogan_Files",
-  "stage_records_dir": "E:/Projects_Hermes/03_Personal_Projects/Slogan_Files/02_stage_records",
+  "project": "Zoyrn",
+  "project_root": "E:/Projects_Hermes/03_Personal_Projects/Zoyrn",
+  "process_files_dir": "E:/Projects_Hermes/03_Personal_Projects/Zoyrn_Files",
+  "stage_records_dir": "E:/Projects_Hermes/03_Personal_Projects/Zoyrn_Files/02_stage_records",
   "naming_convention": "numeric_prefix_layered (01_, 02_, ...)",
   "active_change": null,
-  "archived_changes": ["slogan-v1-mvp"],
+  "archived_changes": ["zoyrn-v1-mvp"],
   "current_stage": "archive",
   "awaiting_gate_approval": false,
   "stages": [

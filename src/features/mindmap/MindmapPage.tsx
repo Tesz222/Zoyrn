@@ -37,7 +37,7 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { useSloganStore, type FocusFilterMode } from '../../stores/useSloganStore';
+import { useZoyrnStore, type FocusFilterMode } from '../../stores/useZoyrnStore';
 import {
   buildMindmapGraph,
   RELATION_LABELS,
@@ -48,7 +48,7 @@ import {
 } from './layout';
 import { LifecycleBadge, RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
 import { isTauriRuntime } from '../../lib/ipc';
-import type { FileLifecycle, FileRole, RelationType } from '../../types/slogan';
+import type { FileLifecycle, FileRole, RelationType } from '../../types/zoyrn';
 
 const FILE_TEMPLATES: Record<string, { label: string; ext: string; body: string }> = {
   blank: { label: '空白文件', ext: '', body: '' },
@@ -65,7 +65,7 @@ const FILE_TEMPLATES: Record<string, { label: string; ext: string; body: string 
   spice: {
     label: 'SPICE 仿真网表',
     ext: '.cir',
-    body: '* Slogan SPICE Simulation\n.tran 1u 10m\n.end\n',
+    body: '* Zoyrn SPICE Simulation\n.tran 1u 10m\n.end\n',
   },
 };
 
@@ -109,7 +109,7 @@ const ProjectRootNode: React.FC<NodeProps> = ({ data }) => {
 
 const FolderBranchNode: React.FC<NodeProps> = ({ data }) => {
   const d = data as FolderBranchNodeData;
-  const toggleCollapseNode = useSloganStore((s) => s.toggleCollapseNode);
+  const toggleCollapseNode = useZoyrnStore((s) => s.toggleCollapseNode);
 
   return (
     <div
@@ -275,7 +275,7 @@ const MindmapWorkspaceInner: React.FC = () => {
     redoMindmap,
     setPreviewFileId,
     showToast,
-  } = useSloganStore();
+  } = useZoyrnStore();
 
   const { fitView } = useReactFlow();
 

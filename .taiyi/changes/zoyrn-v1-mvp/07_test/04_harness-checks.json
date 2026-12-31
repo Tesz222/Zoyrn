@@ -1,0 +1,33 @@
+{
+  "change": "zoyrn-v1-mvp",
+  "stage": "07_test",
+  "checks": [
+    {
+      "check_id": "superpowers/verification-before-completion",
+      "status": "passed",
+      "checked_at": "2026-12-30T20:56:29+08:00",
+      "evidence": [
+        "cargo test --workspace -> exitCode 0 (27 passed, 0 failed)",
+        "pnpm test -> exitCode 0 (5 passed, 0 failed)",
+        "pnpm build -> exitCode 0 (4.27s)",
+        "npx playwright test -> exitCode 0 (2 passed, 0 failed)"
+      ]
+    },
+    {
+      "check_id": "qa/playwright",
+      "status": "passed",
+      "checked_at": "2026-12-30T20:56:29+08:00",
+      "evidence": [
+        "真浏览器验证 8 大主导航精确排序、导图布局与专注过滤、空格快览 Esc 退回、浮动 Agent 小窗应用、IPOP 公网拦截与私有段扫描、MCP 权限与审计撤销"
+      ]
+    },
+    {
+      "check_id": "web-quality/accessibility",
+      "status": "passed",
+      "checked_at": "2026-12-30T20:56:29+08:00",
+      "evidence": [
+        "@axe-core/playwright (wcag2a, wcag2aa, wcag21aa) 覆盖 6 个核心页面浅色新拟物与暗色主题：0 critical, 0 serious"
+      ]
+    }
+  ]
+}

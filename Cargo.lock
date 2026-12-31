@@ -3251,38 +3251,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
-name = "slogan-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "notify",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "similar",
- "tempfile",
- "thiserror 2.0.27",
- "tiny_http",
- "trash",
- "uuid",
- "walkdir",
-]
-
-[[package]]
-name = "slogan-desktop"
-version = "0.1.0"
-dependencies = [
- "rusqlite",
- "serde",
- "serde_json",
- "slogan-core",
- "tauri",
- "tauri-build",
-]
-
-[[package]]
 name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5102,3 +5070,35 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zoyrn-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "notify",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "similar",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tiny_http",
+ "trash",
+ "uuid",
+ "walkdir",
+]
+
+[[package]]
+name = "zoyrn-desktop"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "zoyrn-core",
+]

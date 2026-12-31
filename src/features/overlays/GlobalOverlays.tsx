@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Copy, X, Search, GitCommitHorizontal, Sparkles } from 'lucide-react';
-import { useSloganStore } from '../../stores/useSloganStore';
+import { useZoyrnStore } from '../../stores/useZoyrnStore';
 import { invokeReadFilePreview, type FilePreviewResult } from '../../lib/ipc';
 import { LifecycleBadge, RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
 
@@ -31,7 +31,7 @@ export const GlobalOverlays: React.FC = () => {
     generateAgentProposal,
     applyAgentProposal,
     showToast,
-  } = useSloganStore();
+  } = useZoyrnStore();
 
   const [query, setQuery] = useState('');
   const [summaries, setSummaries] = useState<Record<string, string>>({});

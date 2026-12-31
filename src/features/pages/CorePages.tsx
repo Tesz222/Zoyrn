@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Check, FolderPlus, FolderSync, GitCommitHorizontal, GripVertical, Plus, ArrowRight, RotateCcw } from 'lucide-react';
-import { NAV_LABELS, useSloganStore } from '../../stores/useSloganStore';
+import { NAV_LABELS, useZoyrnStore } from '../../stores/useZoyrnStore';
 import { RaisedButton, RecessedInput, SoftCard, SoftToggle } from '../../components/Neumorphic';
-import type { PrimaryNavId, QuickNoteDTO } from '../../types/slogan';
+import type { PrimaryNavId, QuickNoteDTO } from '../../types/zoyrn';
 
 export const TodosPage: React.FC = () => {
-  const { todos, projects, addTodo, toggleTodoDone, setRoute, selectFile } = useSloganStore();
+  const { todos, projects, addTodo, toggleTodoDone, setRoute, selectFile } = useZoyrnStore();
   const [title, setTitle] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'done'>('all');
 
@@ -125,7 +125,7 @@ export const TodosPage: React.FC = () => {
 
 export const ProjectsPage: React.FC = () => {
   const { projects, createProject, mountProjectDirectory, syncProjectShadowBk, selectProject, setRoute } =
-    useSloganStore();
+    useZoyrnStore();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [rootDir, setRootDir] = useState('');
@@ -263,7 +263,7 @@ export const ProjectsPage: React.FC = () => {
 
 export const WorkbenchPage: React.FC = () => {
   const { projects, todos, deskItems, changeQueue, changeLogs, setRoute, setChangeQueueOpen, setAgentDockOpen } =
-    useSloganStore();
+    useZoyrnStore();
   const pendingChanges = changeQueue.filter((q) => q.status === 'pending').length;
   const openTodos = todos.filter((t) => !t.done).length;
   const unplacedDesk = deskItems.filter((d) => d.status === 'new').length;
@@ -321,7 +321,7 @@ export const WorkbenchPage: React.FC = () => {
 };
 
 export const DeskPage: React.FC = () => {
-  const { deskItems, projects, placeDeskItem } = useSloganStore();
+  const { deskItems, projects, placeDeskItem } = useZoyrnStore();
   const targetProj = projects[0]?.id ?? 'proj-1';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
@@ -355,7 +355,7 @@ export const DeskPage: React.FC = () => {
 };
 
 export const QuickNotesPage: React.FC = () => {
-  const { quickNotes, addQuickNote, convertQuickNoteToTodo } = useSloganStore();
+  const { quickNotes, addQuickNote, convertQuickNoteToTodo } = useZoyrnStore();
   const [content, setContent] = useState('');
   const [color, setColor] = useState<QuickNoteDTO['color']>('yellow');
   return (
@@ -408,7 +408,7 @@ export const QuickNotesPage: React.FC = () => {
 };
 
 export const SettingsPage: React.FC = () => {
-  const { navOrder, hiddenNavIds, theme, toggleNavHidden, setTheme, resetDemoData, showToast } = useSloganStore();
+  const { navOrder, hiddenNavIds, theme, toggleNavHidden, setTheme, resetDemoData, showToast } = useZoyrnStore();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 1080 }}>
       <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

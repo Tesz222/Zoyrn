@@ -6,7 +6,7 @@ import { computeMindmapLayout } from '../features/mindmap/layout';
 import { isPrivateCidr, normalizeLanHost } from '../lib/ipc';
 import { sanitizeRenderedHtml } from '../lib/sanitize';
 
-describe('Slogan Frontend Core Contracts (T-14..T-18)', () => {
+describe('Zoyrn Frontend Core Contracts (T-14..T-18)', () => {
   it('renders exact 8 primary navigation items in required order without Nearby or Map', () => {
     render(<App />);
     const nav = screen.getByRole('navigation', { name: '主导航' });

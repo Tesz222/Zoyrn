@@ -17,8 +17,8 @@ import {
   PanelLeftOpen,
   GripVertical,
 } from 'lucide-react';
-import { NAV_LABELS, useSloganStore } from '../../stores/useSloganStore';
-import type { PrimaryNavId } from '../../types/slogan';
+import { NAV_LABELS, useZoyrnStore } from '../../stores/useZoyrnStore';
+import type { PrimaryNavId } from '../../types/zoyrn';
 import { RaisedButton } from '../../components/Neumorphic';
 
 const PRIMARY_ICONS: Record<PrimaryNavId, React.ReactNode> = {
@@ -46,7 +46,7 @@ export const Sidebar: React.FC = () => {
     setSidebarWidth,
     setSidebarCollapsed,
     toggleSidebarCollapsed,
-  } = useSloganStore();
+  } = useZoyrnStore();
 
   const [draggingId, setDraggingId] = useState<PrimaryNavId | null>(null);
   const [dragOverId, setDragOverId] = useState<PrimaryNavId | null>(null);
@@ -124,14 +124,14 @@ export const Sidebar: React.FC = () => {
               fontSize: 14,
               flexShrink: 0,
             }}
-            title="Slogan — 工程画布与变更大脑"
+            title="Zoyrn — 工程画布与变更大脑"
             aria-hidden="true"
           >
-            S
+            Z
           </div>
           {!sidebarCollapsed && (
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.25 }}>Slogan</div>
+              <div style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.25 }}>Zoyrn</div>
               <div
                 style={{
                   fontSize: 11,

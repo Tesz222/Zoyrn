@@ -1,5 +1,5 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import type { FileNodeDTO, FileRelationDTO, FileRole, ProjectDTO, RelationType } from '../../types/slogan';
+import type { FileNodeDTO, FileRelationDTO, FileRole, ProjectDTO, RelationType } from '../../types/zoyrn';
 
 export type MindmapLayoutMode = 'right-tree' | 'split-lr';
 export type MindmapGroupBy = 'directory' | 'role';

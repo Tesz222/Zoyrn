@@ -15,11 +15,11 @@ import {
   Sigma,
   Upload,
 } from 'lucide-react';
-import { useSloganStore } from '../../stores/useSloganStore';
+import { useZoyrnStore } from '../../stores/useZoyrnStore';
 import { RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
 import { escapeHtml, sanitizeRenderedHtml } from '../../lib/sanitize';
 import { inferLibraryMetaFromFilename } from '../../lib/ipc';
-import type { LibraryItemDTO } from '../../types/slogan';
+import type { LibraryItemDTO } from '../../types/zoyrn';
 
 function renderOfflineMarkdown(md: string): string {
   // Block math $$...$$ first, then inline $...$
@@ -75,7 +75,7 @@ export const KnowledgePage: React.FC = () => {
     restoreKnowledgeDoc,
     setKnowledgeDir,
     scanKnowledgeDirNow,
-  } = useSloganStore();
+  } = useZoyrnStore();
   const [activeId, setActiveId] = useState(knowledgeDocs[0]?.id ?? '');
   const [snapName, setSnapName] = useState('');
   const [showCheatsheet, setShowCheatsheet] = useState(false);
@@ -334,7 +334,7 @@ export const KnowledgePage: React.FC = () => {
 };
 
 export const LibraryPage: React.FC = () => {
-  const { libraryItems, libraryDir, addLibraryItem, setLibraryDir, scanLibraryDirNow } = useSloganStore();
+  const { libraryItems, libraryDir, addLibraryItem, setLibraryDir, scanLibraryDirNow } = useZoyrnStore();
   const [category, setCategory] = useState<string>('all');
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
@@ -557,7 +557,7 @@ export const ContactsPage: React.FC = () => {
     setAutoImportLanHosts,
     runLanScan,
     bindLanHostToContact,
-  } = useSloganStore();
+  } = useZoyrnStore();
   const [tab, setTab] = useState<'directory' | 'lan'>('directory');
   const [cidr, setCidr] = useState('192.168.1.0/24');
   const [name, setName] = useState('');
@@ -723,7 +723,7 @@ export const ContactsPage: React.FC = () => {
 };
 
 export const AgentPage: React.FC = () => {
-  const { mcpConfig, mcpAudits, setMcpMode, rotateMcpToken, undoMcpAudit, setAgentDockOpen } = useSloganStore();
+  const { mcpConfig, mcpAudits, setMcpMode, rotateMcpToken, undoMcpAudit, setAgentDockOpen } = useZoyrnStore();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1080 }}>
       <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

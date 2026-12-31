@@ -12,9 +12,9 @@ import type {
   ProjectDTO,
   QuickNoteDTO,
   TodoDTO,
-} from '../types/slogan';
+} from '../types/zoyrn';
 
-export interface SloganInitialData {
+export interface ZoyrnInitialData {
   projects: ProjectDTO[];
   files: FileNodeDTO[];
   relations: FileRelationDTO[];
@@ -43,7 +43,7 @@ export function isPrivateCidr(cidr: string): { ok: boolean; error?: string } {
   return { ok: true };
 }
 
-export function createSeedData(): SloganInitialData {
+export function createSeedData(): ZoyrnInitialData {
   return {
     projects: [
       {
@@ -390,7 +390,7 @@ export function createSeedData(): SloganInitialData {
       {
         id: 'aud-1',
         actor: 'mcp',
-        toolName: 'slogan_add_todo',
+        toolName: 'zoyrn_add_todo',
         targetTable: 'todos',
         targetId: 't-2',
         summary: '新增子待办：对比空载与满载 100kHz 频谱峰值',
