@@ -8,6 +8,7 @@ pub mod error;
 pub mod files;
 pub mod fs_ops;
 pub mod knowledge;
+pub mod lan_messenger;
 pub mod lan_scan;
 pub mod library;
 pub mod mcp;

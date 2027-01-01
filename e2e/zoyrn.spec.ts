@@ -64,24 +64,38 @@ test.describe('Zoyrn V1 MVP E2E & WCAG 2.1 AA Accessibility', () => {
     await expect(page.getByTestId('mindmap-context-menu')).toBeVisible();
     await page.getByTestId('mindmap-sync-bk').click();
 
-    // 3. Open Floating Agent Dock without leaving Mindmap, generate & apply proposal
+    // 3. Open Floating Agent Dock without leaving Mindmap, generate & apply proposal, then collapse it
     await page.getByTestId('agent-dock-fab').click();
     await expect(page.getByTestId('agent-dock-panel')).toBeVisible();
     await page.getByTestId('agent-summarize-btn').click();
     await expect(page.getByTestId('agent-proposal-card')).toBeVisible();
     await page.getByTestId('agent-apply-btn').click();
     await expect(page.getByTestId('agent-proposal-card')).toBeHidden();
+    await page.keyboard.press('Control+j');
+    await expect(page.getByTestId('agent-dock-panel')).toBeHidden();
 
-    // 4. Navigate to 通讯录 -> IPOP LAN scan (reject public CIDR, scan private CIDR)
+    // 4. Navigate to 通讯录 -> IPOP Chat + File Filing + Corporate 129.168.x.x LAN scan + Network Tools
     await page.getByTestId('nav-contacts').click();
+    await expect(page.getByTestId('lan-chat-panel')).toBeVisible();
+    await page.getByTestId('lan-chat-input').fill('E2E测试内网消息');
+    await page.getByTestId('lan-chat-send-btn').click();
+    await expect(page.getByText('E2E测试内网消息')).toBeVisible();
+    await page.getByTestId('lan-file-to-proj-lm-2').click();
+    await expect(page.getByTestId('lan-file-placed-lm-2')).toContainText('05_Test_Verify/revb_clock_jitter.csv');
+
     await page.getByTestId('contacts-tab-lan').click();
     await page.getByTestId('lan-cidr-input').fill('8.8.8.0/24');
     await page.getByTestId('lan-scan-start-btn').click();
     await expect(page.getByTestId('lan-scan-error')).toBeVisible();
 
-    await page.getByTestId('lan-cidr-input').fill('192.168.1.0/24');
+    await page.getByTestId('lan-allow-custom-toggle').check();
+    await page.getByTestId('lan-cidr-input').fill('129.168.10.0/24');
     await page.getByTestId('lan-scan-start-btn').click();
-    await expect(page.getByTestId('lan-host-192.168.1.88')).toBeVisible();
+    await expect(page.getByTestId('lan-host-129.168.10.88')).toBeVisible();
+
+    await page.getByTestId('contacts-tab-tools').click();
+    await page.getByTestId('ipop-diag-run-btn').click();
+    await expect(page.getByTestId('ipop-diag-result')).toContainText('在线可达');
 
     // 5. Navigate to 智能体 -> switch MCP mode & undo audit log
     await page.getByTestId('nav-agent').click();

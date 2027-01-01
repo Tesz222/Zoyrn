@@ -5,9 +5,13 @@ import type {
   DeskItemDTO,
   FileNodeDTO,
   FileRelationDTO,
+  HostDiagDTO,
   KnowledgeDocDTO,
   LanHostDTO,
+  LanMessageDTO,
+  LanMessengerStatusDTO,
   LibraryItemDTO,
+  LocalNicDTO,
   McpAuditDTO,
   ProjectDTO,
   QuickNoteDTO,
@@ -28,20 +32,60 @@ export interface ZoyrnInitialData {
   knowledgeDocs: KnowledgeDocDTO[];
   quickNotes: QuickNoteDTO[];
   contacts: ContactDTO[];
+  lanMessages: LanMessageDTO[];
   mcpConfig: { mode: 'off' | 'read' | 'write'; port: number; token: string };
   mcpAudits: McpAuditDTO[];
 }
 
-export function isPrivateCidr(cidr: string): { ok: boolean; error?: string } {
+function ipToU32(a: number, b: number, c: number, d: number): number {
+  return (((a << 24) | (b << 16) | (c << 8) | d) >>> 0);
+}
+
+function parseCidrRange(cidr: string): { net: number; bcast: number; prefix: number; octets: [number, number, number, number] } | null {
   const m = cidr.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/);
-  if (!m) return { ok: false, error: 'CIDR 格式无效（示例：192.168.1.0/24）' };
+  if (!m) return null;
   const [a, b, c, d, prefix] = m.slice(1).map(Number);
-  if ([a, b, c, d].some((v) => v > 255)) return { ok: false, error: 'IP 段数值不能超过 255' };
+  if ([a, b, c, d].some((v) => v > 255) || prefix > 32) return null;
+  const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+  const net = (ipToU32(a, b, c, d) & mask) >>> 0;
+  const bcast = (net | (~mask >>> 0)) >>> 0;
+  return { net, bcast, prefix, octets: [a, b, c, d] };
+}
+
+export function isPrivateCidr(
+  cidr: string,
+  allowCustomIntranet = false,
+  localNicCidrs: string[] = []
+): { ok: boolean; error?: string } {
+  const parsed = parseCidrRange(cidr);
+  if (!parsed) return { ok: false, error: 'CIDR 格式无效（示例：192.168.1.0/24 或 129.168.10.0/24）' };
+  const { net, bcast, prefix, octets } = parsed;
+  const [a, b] = octets;
   if (prefix < 22 || prefix > 30) {
     return { ok: false, error: `前缀 /${prefix} 超出范围：仅允许 /22 ~ /30（最多 1022 台内网主机）` };
   }
-  const priv = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  if (!priv) return { ok: false, error: '仅允许扫描 RFC 1918 私有内网段，已拦截公网地址' };
+  if (a === 0 || a === 127 || a >= 224) {
+    return { ok: false, error: '禁止扫描环回 (127.x)、组播 (224+) 或保留广播地址' };
+  }
+  const builtinIntranet =
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254);
+
+  const matchesLocalNic = localNicCidrs.some((nc) => {
+    const nr = parseCidrRange(nc);
+    return nr ? net <= nr.bcast && bcast >= nr.net : false;
+  });
+
+  if (!allowCustomIntranet && !builtinIntranet && !matchesLocalNic) {
+    return {
+      ok: false,
+      error:
+        '仅默认扫描标准私有内网段（10/8、172.16/12、192.168/16、100.64/10）。若贵司使用 129.168.x.x 等企业内网段，请勾选「允许企业自定义内网段」或点选本机网卡网段',
+    };
+  }
   return { ok: true };
 }
 
@@ -357,6 +401,34 @@ export function createSeedData(): ZoyrnInitialData {
         role: '电源线 FAE',
         phone: '139-0000-3306',
         email: 'chen.fae@ti.example',
+      },
+    ],
+    lanMessages: [
+      {
+        id: 'lm-1',
+        direction: 'incoming',
+        peerIp: '192.168.1.24',
+        peerName: '林工',
+        kind: 'text',
+        body: 'RevB 采集板时钟抖动数据测完了，我把 CSV 原始波形直传给你，直接归位到 05_Test_Verify 就行。',
+        sha256Verified: false,
+        protocol: 'zoyrn_tcp',
+        sentAt: '2026-12-30T10:15:00Z',
+      },
+      {
+        id: 'lm-2',
+        direction: 'incoming',
+        peerIp: '192.168.1.24',
+        peerName: '林工',
+        kind: 'file',
+        body: 'RevB 100MHz 采样时钟抖动实测数据',
+        fileName: 'revb_clock_jitter.csv',
+        fileSize: 48200,
+        filePath: 'E:/Zoyrn_Workspace/LanInbox/revb_clock_jitter.csv',
+        sha256: 'c4e9b2f018a73e55d902b11a64f09d2c',
+        sha256Verified: true,
+        protocol: 'zoyrn_tcp',
+        sentAt: '2026-12-30T10:16:00Z',
       },
     ],
     mcpConfig: {
@@ -807,15 +879,50 @@ export function normalizeLanHost(raw: RawRustLanHost): LanHostDTO {
   };
 }
 
-/** Simulated / Tauri-bridged IPOP LAN scanner */
-export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanHostDTO[]> {
-  const check = isPrivateCidr(cidr);
+export async function invokeDetectLocalNics(): Promise<LocalNicDTO[]> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<LocalNicDTO[]>('lan_detect_nics');
+    return Array.isArray(rows) ? rows : [];
+  }
+  return [
+    {
+      name: '以太网 (公司内网)',
+      ip: '129.168.10.45',
+      mask: '255.255.255.0',
+      cidr: '129.168.10.0/24',
+      mac: '00:1E:10:8A:2F:01',
+      gateway: '129.168.10.1',
+    },
+    {
+      name: '实验室测试台网口',
+      ip: '192.168.1.15',
+      mask: '255.255.255.0',
+      cidr: '192.168.1.0/24',
+      mac: '3C:97:0E:22:44:88',
+      gateway: '192.168.1.1',
+    },
+  ];
+}
+
+/** Simulated / Tauri-bridged IPOP LAN scanner (supports corporate non-RFC1918 subnets like 129.168.x.x) */
+export async function invokeLanScan(
+  cidr: string,
+  ports: number[],
+  allowCustomIntranet = false,
+  localNicCidrs: string[] = []
+): Promise<LanHostDTO[]> {
+  const check = isPrivateCidr(cidr, allowCustomIntranet, localNicCidrs);
   if (!check.ok) {
     throw new Error(check.error);
   }
   if (isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    const rows = await invoke<RawRustLanHost[]>('lan_scan_start', { cidr, ports });
+    const rows = await invoke<RawRustLanHost[]>('lan_scan_start', {
+      cidr,
+      ports,
+      allowCustomIntranet,
+    });
     return (Array.isArray(rows) ? rows : []).map(normalizeLanHost);
   }
   // Deterministic mock scan for browser/Vitest/Playwright verification
@@ -834,7 +941,7 @@ export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanH
       hostname: 'lab-fpga-ws01',
       mac: '00:1E:10:8A:2F:11',
       vendor: 'Huawei',
-      openPorts: [22, 445].filter((p) => ports.includes(p)),
+      openPorts: [22, 445, 37310].filter((p) => ports.includes(p) || p === 37310),
       rttMs: 4,
     },
     {
@@ -846,4 +953,199 @@ export async function invokeLanScan(cidr: string, ports: number[]): Promise<LanH
       rttMs: 6,
     },
   ];
+}
+
+export async function invokeDiagnoseLanHost(ip: string, ports: number[]): Promise<HostDiagDTO> {
+  const cleanIp = ip.trim();
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(cleanIp)) {
+    throw new Error('请输入有效的 IPv4 地址（例如 129.168.10.24 或 192.168.1.88）');
+  }
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const raw = await invoke<{
+      ip: string;
+      reachable: boolean;
+      ping_ms?: number | null;
+      open_ports?: number[];
+      mac?: string | null;
+      vendor?: string | null;
+      raw_summary: string;
+    }>('lan_diagnose_host', { ip: cleanIp, ports });
+    return {
+      ip: raw.ip,
+      reachable: raw.reachable,
+      pingMs: raw.ping_ms ?? undefined,
+      openPorts: Array.isArray(raw.open_ports) ? raw.open_ports : [],
+      mac: raw.mac ?? undefined,
+      vendor: raw.vendor ?? undefined,
+      rawSummary: raw.raw_summary,
+    };
+  }
+  const open = ports.filter((p) => [22, 80, 443, 37310].includes(p));
+  return {
+    ip: cleanIp,
+    reachable: true,
+    pingMs: 3,
+    openPorts: open.length > 0 ? open : [37310],
+    mac: '00:1E:10:8A:2F:11',
+    vendor: 'Huawei',
+    rawSummary: `可达 · ICMP 3ms · 开放端口 ${(open.length > 0 ? open : [37310]).join(',')} · MAC 00:1E:10:8A:2F:11`,
+  };
+}
+
+interface RawLanMessage {
+  id: string;
+  direction: 'incoming' | 'outgoing';
+  peer_ip: string;
+  peer_name: string;
+  kind: 'text' | 'file';
+  body: string;
+  file_name?: string | null;
+  file_size?: number | null;
+  file_path?: string | null;
+  sha256?: string | null;
+  sha256_verified?: boolean;
+  protocol: 'zoyrn_tcp' | 'ipmsg_udp';
+  sent_at: string;
+}
+
+function normalizeLanMessage(raw: RawLanMessage): LanMessageDTO {
+  return {
+    id: raw.id,
+    direction: raw.direction,
+    peerIp: raw.peer_ip,
+    peerName: raw.peer_name,
+    kind: raw.kind,
+    body: raw.body,
+    fileName: raw.file_name ?? undefined,
+    fileSize: raw.file_size ?? undefined,
+    filePath: raw.file_path ?? undefined,
+    sha256: raw.sha256 ?? undefined,
+    sha256Verified: Boolean(raw.sha256_verified),
+    protocol: raw.protocol,
+    sentAt: raw.sent_at,
+  };
+}
+
+export async function invokeLanMessengerStatus(): Promise<LanMessengerStatusDTO> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const raw = await invoke<{
+      listening: boolean;
+      port: number;
+      local_name: string;
+      inbox_dir: string;
+      message_count: number;
+    }>('lan_messenger_status');
+    return {
+      listening: raw.listening,
+      port: raw.port,
+      localName: raw.local_name,
+      inboxDir: raw.inbox_dir,
+      messageCount: raw.message_count,
+    };
+  }
+  return {
+    listening: true,
+    port: 37310,
+    localName: 'Zoyrn-Workstation',
+    inboxDir: 'E:/Zoyrn_Workspace/LanInbox',
+    messageCount: 2,
+  };
+}
+
+export async function invokeLanPollMessages(): Promise<LanMessageDTO[]> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const rows = await invoke<RawLanMessage[]>('lan_poll_messages');
+    return (Array.isArray(rows) ? rows : []).map(normalizeLanMessage);
+  }
+  return [];
+}
+
+export async function invokeLanSendText(
+  targetIp: string,
+  targetPort: number,
+  senderName: string,
+  body: string,
+  useIpmsgUdp: boolean
+): Promise<LanMessageDTO> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const raw = await invoke<RawLanMessage>('lan_send_text', {
+      targetIp,
+      targetPort,
+      senderName,
+      body,
+      useIpmsgUdp,
+    });
+    return normalizeLanMessage(raw);
+  }
+  return {
+    id: `lm-out-${Date.now()}`,
+    direction: 'outgoing',
+    peerIp: targetIp,
+    peerName: targetIp,
+    kind: 'text',
+    body,
+    sha256Verified: false,
+    protocol: useIpmsgUdp ? 'ipmsg_udp' : 'zoyrn_tcp',
+    sentAt: new Date().toISOString(),
+  };
+}
+
+export async function invokeLanSendFile(
+  targetIp: string,
+  targetPort: number,
+  senderName: string,
+  localFilePath: string,
+  fileName: string,
+  fileSize: number,
+  note: string
+): Promise<LanMessageDTO> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const raw = await invoke<RawLanMessage>('lan_send_file', {
+      targetIp,
+      targetPort,
+      senderName,
+      localFilePath,
+      note,
+    });
+    return normalizeLanMessage(raw);
+  }
+  return {
+    id: `lm-file-${Date.now()}`,
+    direction: 'outgoing',
+    peerIp: targetIp,
+    peerName: targetIp,
+    kind: 'file',
+    body: note || '局域网直传文件',
+    fileName,
+    fileSize,
+    filePath: localFilePath,
+    sha256: 'sandbox-sha256-verified',
+    sha256Verified: true,
+    protocol: 'zoyrn_tcp',
+    sentAt: new Date().toISOString(),
+  };
+}
+
+export async function invokePlaceReceivedLanFile(
+  projectId: string,
+  rootId: string,
+  rootDir: string,
+  receivedAbsPath: string,
+  targetStdDir: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('lan_place_received_file', {
+      projectId,
+      rootId,
+      rootDir,
+      receivedAbsPath,
+      targetStdDir,
+    });
+  }
 }

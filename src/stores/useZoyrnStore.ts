@@ -2,14 +2,21 @@ import { create } from 'zustand';
 import {
   createSeedData,
   createSeedFileContents,
+  invokeDetectLocalNics,
+  invokeDiagnoseLanHost,
   invokeDiscoverDocumentRelations,
   invokeFsCreateDir,
   invokeFsCreateFile,
   invokeFsDeleteToTrash,
   invokeFsRenameOrMove,
+  invokeLanMessengerStatus,
+  invokeLanPollMessages,
   invokeLanScan,
+  invokeLanSendFile,
+  invokeLanSendText,
   invokeMigrateWorkspaceDir,
   invokeMountAndScanDir,
+  invokePlaceReceivedLanFile,
   invokeScanKnowledgeDir,
   invokeScanLibraryDir,
   invokeSyncShadowBk,
@@ -31,9 +38,13 @@ import type {
   FileNodeDTO,
   FileRelationDTO,
   FileRole,
+  HostDiagDTO,
   KnowledgeDocDTO,
   LanHostDTO,
+  LanMessageDTO,
+  LanMessengerStatusDTO,
   LibraryItemDTO,
+  LocalNicDTO,
   McpAuditDTO,
   NavRouteId,
   PrimaryNavId,
@@ -76,7 +87,7 @@ const NAV_ORDER_STORAGE_KEY = 'zoyrn_nav_order_v1';
 const SIDEBAR_WIDTH_STORAGE_KEY = 'zoyrn_sidebar_width_v1';
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'zoyrn_sidebar_collapsed_v1';
 const THEME_STORAGE_KEY = 'zoyrn_theme_v1';
-const WORKSPACE_STORAGE_KEY = 'zoyrn_workspace_v16';
+const WORKSPACE_STORAGE_KEY = 'zoyrn_workspace_v17';
 
 function loadNavOrder(): PrimaryNavId[] {
   try {
@@ -128,6 +139,8 @@ interface PersistedWorkspace {
   libraryDir?: string;
   knowledgeDir?: string;
   autoImportLanHosts?: boolean;
+  allowCustomIntranet?: boolean;
+  lanMessages?: LanMessageDTO[];
 }
 
 function loadPersistedWorkspace(): Partial<PersistedWorkspace> | null {
@@ -214,10 +227,17 @@ interface ZoyrnState {
   knowledgeDir: string;
   quickNotes: QuickNoteDTO[];
   contacts: ContactDTO[];
+  selectedContactId: string | null;
+  localNics: LocalNicDTO[];
   lanHosts: LanHostDTO[];
   lanScanning: boolean;
   lanError: string | null;
   autoImportLanHosts: boolean;
+  allowCustomIntranet: boolean;
+  lanMessages: LanMessageDTO[];
+  lanMessengerStatus: LanMessengerStatusDTO;
+  hostDiagResult: HostDiagDTO | null;
+  hostDiagLoading: boolean;
 
   mcpConfig: { mode: 'off' | 'read' | 'write'; port: number; token: string };
   mcpAudits: McpAuditDTO[];
@@ -310,9 +330,36 @@ interface ZoyrnState {
   convertQuickNoteToTodo: (noteId: string) => void;
 
   addContact: (c: Omit<ContactDTO, 'id'>) => void;
+  selectContact: (id: string | null) => void;
+  detectLocalNics: () => Promise<LocalNicDTO[]>;
   setAutoImportLanHosts: (enabled: boolean) => void;
+  setAllowCustomIntranet: (enabled: boolean) => void;
   runLanScan: (cidr: string, ports: number[]) => Promise<void>;
   bindLanHostToContact: (host: LanHostDTO, contactId?: string) => void;
+  diagnoseLanHost: (ip: string, ports: number[]) => Promise<void>;
+  refreshLanMessages: () => Promise<void>;
+  sendLanTextMessage: (
+    peerIp: string,
+    peerName: string,
+    body: string,
+    useIpmsgUdp?: boolean,
+    targetPort?: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  sendLanFileMessage: (
+    peerIp: string,
+    peerName: string,
+    localFilePath: string,
+    fileName: string,
+    fileSize: number,
+    note?: string,
+    targetPort?: number
+  ) => Promise<{ ok: boolean; error?: string }>;
+  placeLanFileToProject: (
+    msgId: string,
+    projectId: string,
+    targetStdDir: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  saveLanFileToDesk: (msgId: string) => void;
 
   setMcpMode: (mode: 'off' | 'read' | 'write') => void;
   rotateMcpToken: () => void;
@@ -376,10 +423,23 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
   knowledgeDir: persisted?.knowledgeDir || 'E:/Zoyrn_Workspace/Knowledge',
   quickNotes: persisted?.quickNotes ?? seed.quickNotes,
   contacts: persisted?.contacts?.length ? persisted.contacts : seed.contacts,
+  selectedContactId: (persisted?.contacts?.length ? persisted.contacts : seed.contacts)[0]?.id ?? null,
+  localNics: [],
   lanHosts: [],
   lanScanning: false,
   lanError: null,
   autoImportLanHosts: persisted?.autoImportLanHosts ?? true,
+  allowCustomIntranet: persisted?.allowCustomIntranet ?? false,
+  lanMessages: persisted?.lanMessages?.length ? persisted.lanMessages : seed.lanMessages,
+  lanMessengerStatus: {
+    listening: true,
+    port: 37310,
+    localName: 'Zoyrn-Workstation',
+    inboxDir: 'E:/Zoyrn_Workspace/LanInbox',
+    messageCount: seed.lanMessages.length,
+  },
+  hostDiagResult: null,
+  hostDiagLoading: false,
 
   mcpConfig: seed.mcpConfig,
   mcpAudits: seed.mcpAudits,
@@ -1419,15 +1479,35 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
     get().showToast('已将随手记转为待办任务');
   },
 
-  addContact: (c) =>
-    set((s) => ({ contacts: [{ ...c, id: `c-${Date.now()}` }, ...s.contacts] })),
+  addContact: (c) => {
+    const id = `c-${Date.now()}`;
+    set((s) => ({
+      contacts: [{ ...c, id }, ...s.contacts],
+      selectedContactId: id,
+    }));
+  },
+
+  selectContact: (id) => set({ selectedContactId: id }),
+
+  detectLocalNics: async () => {
+    try {
+      const nics = await invokeDetectLocalNics();
+      set({ localNics: nics });
+      return nics;
+    } catch {
+      return get().localNics;
+    }
+  },
 
   setAutoImportLanHosts: (enabled) => set({ autoImportLanHosts: enabled }),
+
+  setAllowCustomIntranet: (enabled) => set({ allowCustomIntranet: enabled }),
 
   runLanScan: async (cidr, ports) => {
     set({ lanScanning: true, lanError: null });
     try {
-      const hosts = await invokeLanScan(cidr, ports);
+      const localNicCidrs = get().localNics.map((n) => n.cidr);
+      const hosts = await invokeLanScan(cidr, ports, get().allowCustomIntranet, localNicCidrs);
       set({ lanHosts: hosts, lanScanning: false });
 
       if (get().autoImportLanHosts && hosts.length > 0) {
@@ -1473,6 +1553,187 @@ export const useZoyrnStore = create<ZoyrnState>((set, get) => ({
         lanError: err instanceof Error ? err.message : String(err),
       });
     }
+  },
+
+  diagnoseLanHost: async (ip, ports) => {
+    set({ hostDiagLoading: true, hostDiagResult: null });
+    try {
+      const res = await invokeDiagnoseLanHost(ip, ports);
+      set({ hostDiagResult: res, hostDiagLoading: false });
+      get().showToast(`主机 ${res.ip} 诊断完成：${res.reachable ? '可达' : '不可达'}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set({
+        hostDiagLoading: false,
+        hostDiagResult: {
+          ip: ip.trim(),
+          reachable: false,
+          openPorts: [],
+          rawSummary: msg,
+        },
+      });
+    }
+  },
+
+  refreshLanMessages: async () => {
+    try {
+      const [status, polled] = await Promise.all([invokeLanMessengerStatus(), invokeLanPollMessages()]);
+      set((s) => {
+        const existingIds = new Set(s.lanMessages.map((m) => m.id));
+        const merged = [...s.lanMessages];
+        polled.forEach((m) => {
+          if (!existingIds.has(m.id)) merged.push(m);
+        });
+        return { lanMessengerStatus: status, lanMessages: merged };
+      });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  sendLanTextMessage: async (peerIp, peerName, body, useIpmsgUdp = false, targetPort = 37310) => {
+    const cleanBody = body.trim();
+    const cleanIp = peerIp.trim();
+    if (!cleanIp) return { ok: false, error: '该联系人未配置内网 IP，无法直连发送' };
+    if (!cleanBody) return { ok: false, error: '请输入要发送的消息内容' };
+    try {
+      const sender = get().lanMessengerStatus.localName || 'Zoyrn-Workstation';
+      const rec = await invokeLanSendText(cleanIp, targetPort, sender, cleanBody, useIpmsgUdp);
+      const enriched: LanMessageDTO = { ...rec, peerName: peerName || cleanIp };
+      set((s) => ({ lanMessages: [...s.lanMessages, enriched] }));
+      get().showToast(
+        useIpmsgUdp
+          ? `已通过 IPOP/飞鸽 UDP 2425 发送消息至 ${peerName} (${cleanIp})`
+          : `已发送内网消息至 ${peerName} (${cleanIp})`
+      );
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`消息发送失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  sendLanFileMessage: async (
+    peerIp,
+    peerName,
+    localFilePath,
+    fileName,
+    fileSize,
+    note = '',
+    targetPort = 37310
+  ) => {
+    const cleanIp = peerIp.trim();
+    if (!cleanIp) return { ok: false, error: '该联系人未配置内网 IP，无法直传文件' };
+    if (!fileName.trim()) return { ok: false, error: '请选择要发送的文件' };
+    try {
+      const sender = get().lanMessengerStatus.localName || 'Zoyrn-Workstation';
+      const rec = await invokeLanSendFile(
+        cleanIp,
+        targetPort,
+        sender,
+        localFilePath,
+        fileName,
+        fileSize,
+        note
+      );
+      const enriched: LanMessageDTO = { ...rec, peerName: peerName || cleanIp };
+      set((s) => ({ lanMessages: [...s.lanMessages, enriched] }));
+      get().showToast(`已直传文件「${fileName}」至 ${peerName} (${cleanIp})`);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().showToast(`文件发送失败：${msg}`);
+      return { ok: false, error: msg };
+    }
+  },
+
+  placeLanFileToProject: async (msgId, projectId, targetStdDir) => {
+    const s = get();
+    const msg = s.lanMessages.find((m) => m.id === msgId);
+    if (!msg || !msg.fileName) return { ok: false, error: '未找到待归位的内网文件' };
+    const proj = s.projects.find((p) => p.id === projectId);
+    if (!proj) return { ok: false, error: '未找到目标项目' };
+
+    const relPath = `${targetStdDir}/${msg.fileName}`;
+    const skelCheck = validateUnderStandardSkeleton(relPath, false);
+    if (!skelCheck.ok) return { ok: false, error: skelCheck.error };
+
+    try {
+      const rootDir =
+        proj.rootDir || (proj.bkDir ? proj.bkDir.replace(/_bk$/, '') : `E:/Work/${proj.name}`);
+      await invokePlaceReceivedLanFile(
+        proj.id,
+        'r-1',
+        rootDir,
+        msg.filePath || msg.fileName,
+        targetStdDir
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      get().showToast(`归位失败：${errMsg}`);
+      return { ok: false, error: errMsg };
+    }
+
+    const now = new Date().toISOString();
+    const created: FileNodeDTO = {
+      id: `f-lan-${Date.now()}`,
+      projectId: proj.id,
+      rootId: 'r-1',
+      relPath,
+      displayAlias: msg.fileName,
+      isDir: false,
+      lifecycle: 'living',
+      role: inferRoleFromStandardPath(relPath) ?? 'reference',
+      size: msg.fileSize ?? 0,
+      frozenTampered: false,
+      hidden: false,
+      note: `来自内网 ${msg.peerName} (${msg.peerIp})：${msg.body || '直传文件'}`,
+      updatedAt: now,
+    };
+    set((st) => ({
+      files: [...st.files, created],
+      lanMessages: st.lanMessages.map((m) =>
+        m.id === msgId ? { ...m, placedTarget: `${proj.code} / ${relPath}` } : m
+      ),
+      changeLogs: [
+        {
+          id: `cl-${Date.now()}`,
+          projectId: proj.id,
+          fileRefId: created.id,
+          relPath,
+          summary: `内网接收文件一键归位：${relPath}（来自 ${msg.peerName}）`,
+          source: 'manual',
+          createdAt: now,
+        },
+        ...st.changeLogs,
+      ],
+    }));
+    get().showToast(`已规范归位至 ${proj.code} / ${relPath}`);
+    return { ok: true };
+  },
+
+  saveLanFileToDesk: (msgId) => {
+    const s = get();
+    const msg = s.lanMessages.find((m) => m.id === msgId);
+    if (!msg || !msg.fileName) return;
+    const now = new Date().toISOString();
+    const deskItem: DeskItemDTO = {
+      id: `desk-lan-${Date.now()}`,
+      absPath: msg.filePath || `E:/Zoyrn_Workspace/LanInbox/${msg.fileName}`,
+      name: msg.fileName,
+      size: msg.fileSize ?? 0,
+      source: 'folder',
+      status: 'new',
+      receivedAt: now,
+    };
+    set((st) => ({
+      deskItems: [deskItem, ...st.deskItems],
+      lanMessages: st.lanMessages.map((m) =>
+        m.id === msgId ? { ...m, placedTarget: '案头收件箱' } : m
+      ),
+    }));
+    get().showToast(`已将「${msg.fileName}」转存至案头收件箱`);
   },
 
   bindLanHostToContact: (host, contactId) => {
@@ -1666,6 +1927,8 @@ useZoyrnStore.subscribe((state) => {
       libraryDir: state.libraryDir,
       knowledgeDir: state.knowledgeDir,
       autoImportLanHosts: state.autoImportLanHosts,
+      allowCustomIntranet: state.allowCustomIntranet,
+      lanMessages: state.lanMessages,
     };
     localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(payload));
   } catch {

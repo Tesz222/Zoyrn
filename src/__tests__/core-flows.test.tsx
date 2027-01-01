@@ -204,6 +204,42 @@ describe('Zoyrn Frontend Core Contracts (T-14..T-18)', () => {
     expect(empty.openPorts).toEqual([]);
   });
 
+  it('supports corporate 129.168.x.x intranet subnets, IPOP chat/file transfer with 1-click standard filing, and Ping diagnostics', async () => {
+    expect(isPrivateCidr('129.168.10.0/24', false, []).ok).toBe(false);
+    expect(isPrivateCidr('129.168.10.0/24', false, ['129.168.10.0/24']).ok).toBe(true);
+    expect(isPrivateCidr('129.168.10.0/24', true, []).ok).toBe(true);
+    expect(isPrivateCidr('100.64.1.0/24', false, []).ok).toBe(true);
+    expect(isPrivateCidr('127.0.0.0/24', true, []).ok).toBe(false);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByTestId('nav-contacts'));
+
+    // 1. Send LAN text message & file received -> 1-click place into project 05_Test_Verify
+    expect(screen.getByTestId('lan-chat-panel')).toBeInTheDocument();
+    await user.type(screen.getByTestId('lan-chat-input'), '收到波形，马上核对');
+    await user.click(screen.getByTestId('lan-chat-send-btn'));
+    expect(await screen.findByText('收到波形，马上核对')).toBeInTheDocument();
+
+    // Place incoming file lm-2 (revb_clock_jitter.csv) directly into project 05_Test_Verify
+    await user.click(screen.getByTestId('lan-file-to-proj-lm-2'));
+    expect(await screen.findByTestId('lan-file-placed-lm-2')).toHaveTextContent('05_Test_Verify/revb_clock_jitter.csv');
+
+    // 2. Scan corporate 129.168.10.0/24 subnet via detected NIC chip / custom intranet toggle
+    await user.click(screen.getByTestId('contacts-tab-lan'));
+    await user.click(screen.getByTestId('lan-allow-custom-toggle'));
+    const cidrInput = screen.getByTestId('lan-cidr-input');
+    await user.clear(cidrInput);
+    await user.type(cidrInput, '129.168.10.0/24');
+    await user.click(screen.getByTestId('lan-scan-start-btn'));
+    expect(await screen.findByTestId('lan-host-129.168.10.24')).toBeInTheDocument();
+
+    // 3. IPOP Network Tools tab: run single-host Ping & port diagnostic
+    await user.click(screen.getByTestId('contacts-tab-tools'));
+    await user.click(screen.getByTestId('ipop-diag-run-btn'));
+    expect(await screen.findByTestId('ipop-diag-result')).toHaveTextContent('在线可达');
+  });
+
   it('neutralizes XSS payloads in Knowledge Base Markdown HTML output (SEC-08-1)', () => {
     const dirty =
       '<p>Safe</p><script>window.pwn=1</script><img src="x" onerror="alert(1)" /><a href="javascript:alert(2)">bad</a>';

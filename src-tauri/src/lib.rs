@@ -7,7 +7,8 @@ use zoyrn_core::{
         self, DeleteResult, FilePreview, MigrateReport, MoveResult, ScannedKnowledgeFile,
         ScannedLibraryFile,
     },
-    lan_scan::{self, LanHost},
+    lan_messenger::{self, LanMessageRecord, LanMessengerServer, LanMessengerStatus},
+    lan_scan::{self, HostDiagResult, LanHost, LocalNicInfo},
     projects::{self, CreateProjectInput},
     relations_ai::{self, RelationProposal},
     shadow_git::{self, ShadowBkStatus},
@@ -19,6 +20,7 @@ use tauri::{Manager, State};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
+    pub lan_server: LanMessengerServer,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -271,12 +273,116 @@ fn fs_delete_to_trash(
 }
 
 #[tauri::command]
-async fn lan_scan_start(cidr: String, ports: Vec<u16>) -> Result<Vec<LanHost>, String> {
+async fn lan_detect_nics() -> Result<Vec<LocalNicInfo>, String> {
+    tauri::async_runtime::spawn_blocking(lan_scan::detect_local_nics)
+        .await
+        .map_err(|e| format!("网卡识别异常: {e}"))
+}
+
+#[tauri::command]
+async fn lan_scan_start(
+    cidr: String,
+    ports: Vec<u16>,
+    allow_custom_intranet: Option<bool>,
+) -> Result<Vec<LanHost>, String> {
+    let allow_custom = allow_custom_intranet.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        lan_scan::scan_private_lan(&cidr, &ports, 180).map_err(|e| e.to_string())
+        lan_scan::scan_lan_with_options(&cidr, &ports, 180, allow_custom)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("内网检索后台任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn lan_diagnose_host(ip: String, ports: Vec<u16>) -> Result<HostDiagResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        lan_scan::ping_and_probe_host(&ip, &ports).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("主机连通性诊断异常: {e}"))?
+}
+
+#[tauri::command]
+fn lan_messenger_status(state: State<'_, AppState>) -> Result<LanMessengerStatus, String> {
+    Ok(state.lan_server.status())
+}
+
+#[tauri::command]
+fn lan_poll_messages(state: State<'_, AppState>) -> Result<Vec<LanMessageRecord>, String> {
+    Ok(state.lan_server.list_messages())
+}
+
+#[tauri::command]
+async fn lan_send_text(
+    state: State<'_, AppState>,
+    target_ip: String,
+    target_port: Option<u16>,
+    sender_name: String,
+    body: String,
+    use_ipmsg_udp: Option<bool>,
+) -> Result<LanMessageRecord, String> {
+    let port = target_port.unwrap_or(lan_messenger::DEFAULT_LAN_PORT);
+    let ipmsg = use_ipmsg_udp.unwrap_or(false);
+    let rec = tauri::async_runtime::spawn_blocking(move || {
+        if ipmsg {
+            lan_messenger::send_ipmsg_udp_text(&target_ip, &sender_name, &body)
+        } else {
+            lan_messenger::send_lan_text(&target_ip, port, &sender_name, &body)
+        }
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("发送消息异常: {e}"))??;
+    state.lan_server.push_message(rec.clone());
+    Ok(rec)
+}
+
+#[tauri::command]
+async fn lan_send_file(
+    state: State<'_, AppState>,
+    target_ip: String,
+    target_port: Option<u16>,
+    sender_name: String,
+    local_file_path: String,
+    note: String,
+) -> Result<LanMessageRecord, String> {
+    let port = target_port.unwrap_or(lan_messenger::DEFAULT_LAN_PORT);
+    let rec = tauri::async_runtime::spawn_blocking(move || {
+        lan_messenger::send_lan_file(
+            &target_ip,
+            port,
+            &sender_name,
+            &PathBuf::from(local_file_path),
+            &note,
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("发送文件异常: {e}"))??;
+    state.lan_server.push_message(rec.clone());
+    Ok(rec)
+}
+
+#[tauri::command]
+fn lan_place_received_file(
+    state: State<'_, AppState>,
+    project_id: String,
+    root_id: String,
+    root_dir: String,
+    received_abs_path: String,
+    target_std_dir: String,
+) -> Result<FileRef, String> {
+    let conn = lock_db(&state)?;
+    lan_messenger::place_received_lan_file(
+        &conn,
+        &project_id,
+        &root_id,
+        &PathBuf::from(root_dir),
+        &PathBuf::from(received_abs_path),
+        &target_std_dir,
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -306,8 +412,17 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let conn = db::open_file(&data_dir.join("zoyrn.db"))
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
+            let host_name = std::env::var("COMPUTERNAME")
+                .or_else(|_| std::env::var("HOSTNAME"))
+                .unwrap_or_else(|_| "Zoyrn-Engineer".into());
+            let lan_server = LanMessengerServer::start(
+                lan_messenger::DEFAULT_LAN_PORT,
+                host_name,
+                data_dir.join("lan_inbox"),
+            );
             app.manage(AppState {
                 db: Mutex::new(conn),
+                lan_server,
             });
             Ok(())
         })
@@ -321,7 +436,14 @@ pub fn run() {
             fs_create_file,
             fs_rename_or_move,
             fs_delete_to_trash,
+            lan_detect_nics,
             lan_scan_start,
+            lan_diagnose_host,
+            lan_messenger_status,
+            lan_poll_messages,
+            lan_send_text,
+            lan_send_file,
+            lan_place_received_file,
             migrate_workspace_dir,
             scan_library_dir,
             scan_knowledge_dir,

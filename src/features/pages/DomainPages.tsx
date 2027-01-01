@@ -1,16 +1,24 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import katex from 'katex';
 import hljs from 'highlight.js';
 import {
+  Activity,
   BookMarked,
   FilePlus2,
   FolderCog,
+  FolderInput,
   FolderSearch,
+  Inbox,
   KeyRound,
+  MessageSquare,
+  Network,
+  Paperclip,
   Plus,
   Radar,
+  RefreshCw,
   RotateCcw,
+  Send,
   ShieldCheck,
   Sigma,
   Upload,
@@ -18,7 +26,8 @@ import {
 import { useZoyrnStore } from '../../stores/useZoyrnStore';
 import { RaisedButton, RecessedInput, SoftCard } from '../../components/Neumorphic';
 import { escapeHtml, sanitizeRenderedHtml } from '../../lib/sanitize';
-import { inferLibraryMetaFromFilename } from '../../lib/ipc';
+import { inferLibraryMetaFromFilename, isTauriRuntime } from '../../lib/ipc';
+import { STANDARD_PROJECT_DIRS } from '../../lib/standardDirs';
 import type { LibraryItemDTO } from '../../types/zoyrn';
 
 function renderOfflineMarkdown(md: string): string {
@@ -549,31 +558,108 @@ export const LibraryPage: React.FC = () => {
 export const ContactsPage: React.FC = () => {
   const {
     contacts,
+    selectedContactId,
+    localNics,
     lanHosts,
     lanScanning,
     lanError,
     autoImportLanHosts,
+    allowCustomIntranet,
+    lanMessages,
+    lanMessengerStatus,
+    hostDiagResult,
+    hostDiagLoading,
+    projects,
+    selectedProjectId,
+    files,
     addContact,
+    selectContact,
+    detectLocalNics,
     setAutoImportLanHosts,
+    setAllowCustomIntranet,
     runLanScan,
     bindLanHostToContact,
+    diagnoseLanHost,
+    refreshLanMessages,
+    sendLanTextMessage,
+    sendLanFileMessage,
+    placeLanFileToProject,
+    saveLanFileToDesk,
   } = useZoyrnStore();
-  const [tab, setTab] = useState<'directory' | 'lan'>('directory');
+
+  const [tab, setTab] = useState<'directory' | 'lan' | 'tools'>('directory');
   const [cidr, setCidr] = useState('192.168.1.0/24');
   const [name, setName] = useState('');
   const [orgName, setOrgName] = useState('');
   const [role, setRole] = useState('');
+  const [lanIpDraft, setLanIpDraft] = useState('');
+
+  // IPOP LAN chat & file transfer state
+  const [chatText, setChatText] = useState('');
+  const [useIpmsgUdp, setUseIpmsgUdp] = useState(false);
+  const [customPeerIp, setCustomPeerIp] = useState('');
+  const [selectedProjFileId, setSelectedProjFileId] = useState('');
+  const [placeDirByMsg, setPlaceDirByMsg] = useState<Record<string, string>>({});
+  const [diagIp, setDiagIp] = useState('129.168.10.24');
+  const [diagPortsRaw, setDiagPortsRaw] = useState('22,80,443,445,3389,8080,37310');
+  const lanFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    void detectLocalNics();
+    void refreshLanMessages();
+    if (!isTauriRuntime()) return;
+    const timer = window.setInterval(() => {
+      void refreshLanMessages();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [detectLocalNics, refreshLanMessages]);
+
+  const activeContact =
+    contacts.find((c) => c.id === selectedContactId) ?? contacts[0] ?? null;
+  const activePeerIp = activeContact?.lanIp || customPeerIp.trim();
+  const activePeerName = activeContact?.name || activePeerIp || '未选择对象';
+
+  const activeProject =
+    projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
+  const activeProjectFiles = useMemo(
+    () => files.filter((f) => f.projectId === activeProject?.id && !f.isDir && !f.hidden),
+    [files, activeProject?.id]
+  );
+
+  const peerMessages = useMemo(() => {
+    if (!activePeerIp) return lanMessages;
+    return lanMessages.filter((m) => m.peerIp === activePeerIp);
+  }, [lanMessages, activePeerIp]);
+
+  const jumpToChatWithHost = (ip: string, label?: string) => {
+    const existing = contacts.find((c) => c.lanIp === ip);
+    if (existing) {
+      selectContact(existing.id);
+    } else {
+      addContact({
+        orgName: '内网发现主机',
+        orgKind: 'internal',
+        name: label || ip,
+        role: 'LAN 协作主机',
+        phone: '',
+        email: '',
+        lanIp: ip,
+      });
+    }
+    setCustomPeerIp(ip);
+    setTab('directory');
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1080 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 1120, paddingBottom: 68 }}>
       <SoftCard style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>通讯录与内网检索</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>通讯录与 IPOP 内网协作台</h1>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            研发协作通讯录 + 参照 IPOP 思路的私有内网主机/MAC/端口检索（支持检索后自动去重入库）
+            零服务器局域网发消息/传文件（支持 129.168.x.x 等企业非标内网段）· 收到文件一键归位至项目 01~07 标准目录
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }} role="tablist" aria-label="通讯录视图切换">
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="tablist" aria-label="通讯录视图切换">
           <RaisedButton
             role="tab"
             aria-selected={tab === 'directory'}
@@ -581,7 +667,8 @@ export const ContactsPage: React.FC = () => {
             onClick={() => setTab('directory')}
             data-testid="contacts-tab-directory"
           >
-            研发通讯录 ({contacts.length})
+            <MessageSquare size={15} aria-hidden="true" />
+            <span>通讯录与内网消息 ({contacts.length})</span>
           </RaisedButton>
           <RaisedButton
             role="tab"
@@ -591,89 +678,526 @@ export const ContactsPage: React.FC = () => {
             data-testid="contacts-tab-lan"
           >
             <Radar size={15} aria-hidden="true" />
-            <span>内网检索 (IPOP 模式)</span>
+            <span>内网检索 (IPOP 扫描)</span>
+          </RaisedButton>
+          <RaisedButton
+            role="tab"
+            aria-selected={tab === 'tools'}
+            active={tab === 'tools'}
+            onClick={() => setTab('tools')}
+            data-testid="contacts-tab-tools"
+          >
+            <Activity size={15} aria-hidden="true" />
+            <span>IPOP 网络工具</span>
           </RaisedButton>
         </div>
       </SoftCard>
 
-      {tab === 'directory' ? (
-        <>
-          <SoftCard>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!name.trim()) return;
-                addContact({
-                  orgName: orgName.trim() || '内部团队',
-                  orgKind: 'internal',
-                  name: name.trim(),
-                  role: role.trim() || '研发工程师',
-                  phone: '',
-                  email: '',
-                });
-                setName('');
-                setOrgName('');
-                setRole('');
-              }}
-              className="responsive-form-grid"
-            >
-              <RecessedInput aria-label="联系人姓名" placeholder="姓名" value={name} onChange={(e) => setName(e.target.value)} />
-              <RecessedInput aria-label="所属单位" placeholder="单位（如 PCB厂 / TI / 实验室）" value={orgName} onChange={(e) => setOrgName(e.target.value)} />
-              <RecessedInput aria-label="角色岗位" placeholder="角色（如 FAE / FPGA验证）" value={role} onChange={(e) => setRole(e.target.value)} />
-              <RaisedButton type="submit" variant="primary">添加联系人</RaisedButton>
-            </form>
-          </SoftCard>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 16 }}>
-            {contacts.map((c) => (
-              <SoftCard key={c.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 16, fontWeight: 600 }}>{c.name}</strong>
-                  <span className="neu-pill">{c.orgName}</span>
+      {tab === 'directory' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(270px, 340px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+          {/* Left: Contact Directory + Quick Add */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <SoftCard style={{ padding: 14 }}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!name.trim()) return;
+                  addContact({
+                    orgName: orgName.trim() || '内部团队',
+                    orgKind: 'internal',
+                    name: name.trim(),
+                    role: role.trim() || '研发工程师',
+                    phone: '',
+                    email: '',
+                    lanIp: lanIpDraft.trim() || undefined,
+                  });
+                  setName('');
+                  setOrgName('');
+                  setRole('');
+                  setLanIpDraft('');
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 600 }}>新增联系人 / 内网工位</div>
+                <RecessedInput aria-label="联系人姓名" placeholder="姓名或工位名（必填）" value={name} onChange={(e) => setName(e.target.value)} />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <RecessedInput aria-label="所属单位" placeholder="单位/组别" value={orgName} onChange={(e) => setOrgName(e.target.value)} />
+                  <RecessedInput aria-label="角色岗位" placeholder="角色（如 FAE）" value={role} onChange={(e) => setRole(e.target.value)} />
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{c.role}</div>
-                {c.lanIp && (
-                  <div className="neu-pill font-mono-tech" style={{ alignSelf: 'flex-start', color: 'var(--color-mint-text)' }}>
-                    LAN {c.lanIp} · {c.lanHostname || c.lanVendor || '在线'}
-                  </div>
-                )}
-              </SoftCard>
-            ))}
+                <RecessedInput
+                  aria-label="联系人内网IP"
+                  className="font-mono-tech"
+                  placeholder="内网 IP（如 129.168.10.24，可选）"
+                  value={lanIpDraft}
+                  onChange={(e) => setLanIpDraft(e.target.value)}
+                />
+                <RaisedButton type="submit" variant="primary" style={{ justifyContent: 'center' }}>
+                  <Plus size={14} aria-hidden="true" />
+                  <span>添加并开始协作</span>
+                </RaisedButton>
+              </form>
+            </SoftCard>
+
+            <SoftCard style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', padding: '2px 6px 6px' }}>
+                点击联系人发消息 / 直传文件
+              </div>
+              {contacts.map((c) => {
+                const active = activeContact?.id === c.id;
+                const msgCount = c.lanIp ? lanMessages.filter((m) => m.peerIp === c.lanIp).length : 0;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-testid={`contact-item-${c.id}`}
+                    onClick={() => {
+                      selectContact(c.id);
+                      if (c.lanIp) setCustomPeerIp(c.lanIp);
+                    }}
+                    className="notion-block-row"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 4,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      border: active ? '1px solid var(--color-link-blue)' : '1px solid transparent',
+                      background: active ? 'var(--surface-hover)' : 'transparent',
+                      padding: '8px 10px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <strong style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</strong>
+                      <span className="neu-pill">{c.orgName}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{c.role}</div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      {c.lanIp ? (
+                        <span className="font-mono-tech" style={{ fontSize: 11, color: 'var(--color-mint-text)' }}>
+                          LAN {c.lanIp}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>未绑定内网 IP</span>
+                      )}
+                      {msgCount > 0 && (
+                        <span className="neu-pill tabular-nums" style={{ fontSize: 11 }}>
+                          {msgCount} 条记录
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </SoftCard>
           </div>
-        </>
-      ) : (
+
+          {/* Right: IPOP LAN Direct Chat & File Transfer Workbench */}
+          <SoftCard
+            data-testid="lan-chat-panel"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14, minHeight: 520 }}
+          >
+            {/* Chat Peer Header */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+                paddingBottom: 10,
+                borderBottom: '1px solid var(--color-hairline)',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: 16, fontWeight: 600 }}>{activePeerName}</strong>
+                  <span className="neu-pill font-mono-tech" style={{ color: 'var(--color-mint-text)' }}>
+                    本机监听 TCP :{lanMessengerStatus.port}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  直连目标 IP：
+                  {activeContact?.lanIp ? (
+                    <span className="font-mono-tech">{activeContact.lanIp}</span>
+                  ) : (
+                    <input
+                      aria-label="临时指定目标内网IP"
+                      className="font-mono-tech"
+                      style={{
+                        border: 'none',
+                        borderBottom: '1px solid var(--color-hairline)',
+                        background: 'transparent',
+                        color: 'var(--text-primary)',
+                        fontSize: 12,
+                        width: 140,
+                        marginLeft: 4,
+                      }}
+                      placeholder="如 129.168.10.24"
+                      value={customPeerIp}
+                      onChange={(e) => setCustomPeerIp(e.target.value)}
+                    />
+                  )}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <RaisedButton
+                  onClick={() => void refreshLanMessages()}
+                  style={{ padding: '5px 10px', fontSize: 12 }}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <span>刷新接收</span>
+                </RaisedButton>
+                {activePeerIp && (
+                  <RaisedButton
+                    onClick={() => {
+                      setDiagIp(activePeerIp);
+                      setTab('tools');
+                      void diagnoseLanHost(activePeerIp, [22, 80, 443, 445, 3389, 8080, 37310]);
+                    }}
+                    style={{ padding: '5px 10px', fontSize: 12 }}
+                  >
+                    <Activity size={13} aria-hidden="true" />
+                    <span>Ping / 端口检测</span>
+                  </RaisedButton>
+                )}
+              </div>
+            </div>
+
+            {/* Message & File Transfer Stream */}
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                maxHeight: 360,
+                overflowY: 'auto',
+                paddingRight: 4,
+              }}
+            >
+              {peerMessages.length === 0 ? (
+                <div className="notion-callout" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  暂无与该对象的内网通信记录。在下方输入消息或直接挑选项目文件，即可在企业内网（含 129.168.x.x）零服务器直传。
+                </div>
+              ) : (
+                peerMessages.map((m) => {
+                  const isOut = m.direction === 'outgoing';
+                  const chosenDir = placeDirByMsg[m.id] || '05_Test_Verify';
+                  return (
+                    <div
+                      key={m.id}
+                      data-testid={`lan-msg-${m.id}`}
+                      style={{
+                        alignSelf: isOut ? 'flex-end' : 'flex-start',
+                        maxWidth: '88%',
+                        padding: '10px 12px',
+                        borderRadius: 4,
+                        border: '1px solid var(--color-hairline)',
+                        background: isOut ? 'var(--surface-hover)' : 'var(--surface-paper)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 11, color: 'var(--text-secondary)' }}>
+                        <span>
+                          {isOut ? '我 → ' : `${m.peerName} (${m.peerIp})`}
+                          {isOut ? `${m.peerName} (${m.peerIp})` : ''}
+                        </span>
+                        <span className="font-mono-tech">
+                          {m.protocol === 'ipmsg_udp' ? 'IPOP/UDP:2425' : 'Zoyrn/TCP'}
+                        </span>
+                      </div>
+
+                      {m.kind === 'text' ? (
+                        <div style={{ fontSize: 14, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.body}</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <Paperclip size={14} style={{ color: 'var(--color-blurple-text)' }} aria-hidden="true" />
+                            <strong className="font-mono-tech" style={{ fontSize: 13 }}>
+                              {m.fileName}
+                            </strong>
+                            {typeof m.fileSize === 'number' && (
+                              <span className="neu-pill tabular-nums">
+                                {(m.fileSize / 1024).toFixed(1)} KB
+                              </span>
+                            )}
+                            {m.sha256Verified && (
+                              <span className="neu-pill" style={{ color: 'var(--color-mint-text)' }}>
+                                SHA-256 校验通过
+                              </span>
+                            )}
+                          </div>
+                          {m.body && (
+                            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.body}</div>
+                          )}
+
+                          {/* Received file -> 1-click Tidy-Up into Zoyrn Desk or Project 01~07 Standard Skeleton */}
+                          {!isOut && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                gap: 6,
+                                alignItems: 'center',
+                                paddingTop: 6,
+                                borderTop: '1px solid var(--color-hairline)',
+                              }}
+                            >
+                              {m.placedTarget ? (
+                                <span
+                                  className="neu-pill"
+                                  data-testid={`lan-file-placed-${m.id}`}
+                                  style={{ color: 'var(--color-mint-text)' }}
+                                >
+                                  已规范归位：{m.placedTarget}
+                                </span>
+                              ) : (
+                                <>
+                                  <RaisedButton
+                                    data-testid={`lan-file-to-desk-${m.id}`}
+                                    onClick={() => saveLanFileToDesk(m.id)}
+                                    style={{ padding: '4px 8px', fontSize: 12 }}
+                                  >
+                                    <Inbox size={13} aria-hidden="true" />
+                                    <span>存入案头收件箱</span>
+                                  </RaisedButton>
+                                  <select
+                                    aria-label="选择归位标准目录"
+                                    data-testid={`lan-file-std-dir-${m.id}`}
+                                    className="neu-select"
+                                    style={{ width: 175, padding: '4px 8px', fontSize: 12 }}
+                                    value={chosenDir}
+                                    onChange={(e) =>
+                                      setPlaceDirByMsg((prev) => ({ ...prev, [m.id]: e.target.value }))
+                                    }
+                                  >
+                                    {STANDARD_PROJECT_DIRS.map((d) => (
+                                      <option key={d.dirName} value={d.dirName}>
+                                        {d.dirName} ({d.label})
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {activeProject && (
+                                    <RaisedButton
+                                      variant="primary"
+                                      data-testid={`lan-file-to-proj-${m.id}`}
+                                      onClick={() =>
+                                        void placeLanFileToProject(m.id, activeProject.id, chosenDir)
+                                      }
+                                      style={{ padding: '4px 8px', fontSize: 12 }}
+                                    >
+                                      <FolderInput size={13} aria-hidden="true" />
+                                      <span>归位到 {activeProject.code}</span>
+                                    </RaisedButton>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Bottom Composer: Text + Direct Project File / Local File Transfer */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 10, borderTop: '1px solid var(--color-hairline)' }}>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!chatText.trim()) return;
+                  const res = await sendLanTextMessage(activePeerIp, activePeerName, chatText, useIpmsgUdp);
+                  if (res.ok) setChatText('');
+                }}
+                style={{ display: 'flex', gap: 8 }}
+              >
+                <RecessedInput
+                  aria-label="输入内网消息"
+                  data-testid="lan-chat-input"
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                  placeholder={
+                    activePeerIp
+                      ? `给 ${activePeerName} (${activePeerIp}) 发内网消息...`
+                      : '请先选择已绑定 IP 的联系人或上方输入目标 IP'
+                  }
+                />
+                <RaisedButton
+                  type="submit"
+                  variant="primary"
+                  data-testid="lan-chat-send-btn"
+                  disabled={!activePeerIp}
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  <Send size={14} aria-hidden="true" />
+                  <span>发送消息</span>
+                </RaisedButton>
+              </form>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    data-testid="lan-ipmsg-udp-toggle"
+                    checked={useIpmsgUdp}
+                    onChange={(e) => setUseIpmsgUdp(e.target.checked)}
+                  />
+                  <span>兼容飞鸽/IPOP (UDP 2425)</span>
+                </label>
+
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="选择当前项目文件直传"
+                    data-testid="lan-send-project-file-select"
+                    className="neu-select"
+                    style={{ width: 220, padding: '5px 8px', fontSize: 12 }}
+                    value={selectedProjFileId}
+                    onChange={(e) => setSelectedProjFileId(e.target.value)}
+                  >
+                    <option value="">选择当前项目文件直传...</option>
+                    {activeProjectFiles.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.relPath}
+                      </option>
+                    ))}
+                  </select>
+                  <RaisedButton
+                    data-testid="lan-send-project-file-btn"
+                    disabled={!activePeerIp || !selectedProjFileId}
+                    onClick={async () => {
+                      const f = activeProjectFiles.find((x) => x.id === selectedProjFileId);
+                      if (!f || !activeProject) return;
+                      const root =
+                        activeProject.rootDir || `E:/Work/${activeProject.name}`;
+                      const fullPath = `${root}/${f.relPath}`;
+                      const fileName = f.relPath.split('/').pop() || f.relPath;
+                      await sendLanFileMessage(
+                        activePeerIp,
+                        activePeerName,
+                        fullPath,
+                        fileName,
+                        f.size || 2048,
+                        `来自项目 ${activeProject.code} (${f.relPath})`
+                      );
+                      setSelectedProjFileId('');
+                    }}
+                    style={{ padding: '5px 10px', fontSize: 12 }}
+                  >
+                    <Paperclip size={13} aria-hidden="true" />
+                    <span>直传项目文件</span>
+                  </RaisedButton>
+
+                  <input
+                    ref={lanFileInputRef}
+                    type="file"
+                    aria-label="选择本地文件发送"
+                    style={{ display: 'none' }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file || !activePeerIp) return;
+                      const fWithPath = file as File & { path?: string };
+                      await sendLanFileMessage(
+                        activePeerIp,
+                        activePeerName,
+                        fWithPath.path || file.name,
+                        file.name,
+                        file.size,
+                        '本地文件局域网直传'
+                      );
+                      e.target.value = '';
+                    }}
+                  />
+                  <RaisedButton
+                    disabled={!activePeerIp}
+                    onClick={() => lanFileInputRef.current?.click()}
+                    style={{ padding: '5px 10px', fontSize: 12 }}
+                  >
+                    <Upload size={13} aria-hidden="true" />
+                    <span>选本地文件发送</span>
+                  </RaisedButton>
+                </div>
+              </div>
+            </div>
+          </SoftCard>
+        </div>
+      )}
+
+      {tab === 'lan' && (
         <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {/* Auto-detected Local NIC Subnets (including 129.168.x.x) */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }} data-testid="lan-nic-chips">
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Network size={14} aria-hidden="true" />
+              <span>本机网卡网段（点击一键填入）：</span>
+            </span>
+            {localNics.map((nic) => (
+              <RaisedButton
+                key={`${nic.ip}-${nic.cidr}`}
+                data-testid={`nic-chip-${nic.cidr}`}
+                onClick={() => setCidr(nic.cidr)}
+                style={{ padding: '4px 10px', fontSize: 12 }}
+              >
+                <span className="font-mono-tech">{nic.cidr}</span>
+                <span style={{ color: 'var(--text-secondary)', fontSize: 11 }}>({nic.name})</span>
+              </RaisedButton>
+            ))}
+            <RaisedButton
+              onClick={() => void detectLocalNics()}
+              style={{ padding: '4px 8px', fontSize: 12 }}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              <span>刷新网卡</span>
+            </RaisedButton>
+          </div>
+
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <RecessedInput
-              aria-label="私有内网 CIDR 网段"
+              aria-label="私有或企业内网 CIDR 网段"
               data-testid="lan-cidr-input"
               className="font-mono-tech"
               style={{ flex: 1, minWidth: 220 }}
               value={cidr}
               onChange={(e) => setCidr(e.target.value)}
-              placeholder="输入私有网段，如 192.168.1.0/24"
+              placeholder="输入内网段，如 192.168.1.0/24 或 129.168.10.0/24"
             />
             <RaisedButton
               variant="primary"
               disabled={lanScanning}
               data-testid="lan-scan-start-btn"
               style={{ whiteSpace: 'nowrap' }}
-              onClick={() => runLanScan(cidr, [22, 80, 443, 445, 3389, 8080])}
+              onClick={() => runLanScan(cidr, [22, 80, 443, 445, 3389, 8080, 37310])}
             >
               <Radar size={15} aria-hidden="true" />
               <span>{lanScanning ? '检索中...' : '开始内网检索'}</span>
             </RaisedButton>
           </div>
 
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              data-testid="lan-auto-import-toggle"
-              checked={autoImportLanHosts}
-              onChange={(e) => setAutoImportLanHosts(e.target.checked)}
-            />
-            <span>检索完成后自动去重同步至通讯录（按 IP / MAC 匹配更新，无须逐条手动点录入）</span>
-          </label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="lan-allow-custom-toggle"
+                checked={allowCustomIntranet}
+                onChange={(e) => setAllowCustomIntranet(e.target.checked)}
+              />
+              <span>允许企业自定义非标内网段（如 129.168.x.x/24，仍限制单次 ≤1022 主机）</span>
+            </label>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="lan-auto-import-toggle"
+                checked={autoImportLanHosts}
+                onChange={(e) => setAutoImportLanHosts(e.target.checked)}
+              />
+              <span>检索后自动去重同步至通讯录</span>
+            </label>
+          </div>
 
           {lanError && (
             <div role="alert" data-testid="lan-scan-error" className="neu-pill" style={{ color: 'var(--color-coral-text)', padding: '8px 14px' }}>
@@ -684,7 +1208,7 @@ export const ContactsPage: React.FC = () => {
           <div aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {lanHosts.length === 0 ? (
               <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
-                仅允许扫描 RFC 1918 私有内网（10/8、172.16/12、192.168/16，上限 /22）。点击「开始内网检索」发现同网段同事主机与测试仪器。
+                自动放行 RFC 1918（10/8、172.16/12、192.168/16）、100.64/10、169.254/16 及本机网卡所在网段；如需扫描其他企业隔离网段（如 129.168.x.x/24）请勾选上方「允许企业自定义非标内网段」。
               </p>
             ) : (
               lanHosts.map((h) => {
@@ -704,19 +1228,149 @@ export const ContactsPage: React.FC = () => {
                         端口: {(h.openPorts ?? []).join(', ') || 'ARP在线'}
                       </span>
                     </div>
-                    {alreadySynced ? (
-                      <span className="neu-pill" style={{ color: 'var(--color-mint-text)' }}>
-                        已同步至通讯录
-                      </span>
-                    ) : (
-                      <RaisedButton onClick={() => bindLanHostToContact(h)}>录入通讯录</RaisedButton>
-                    )}
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      {alreadySynced ? (
+                        <span className="neu-pill" style={{ color: 'var(--color-mint-text)' }}>
+                          已同步至通讯录
+                        </span>
+                      ) : (
+                        <RaisedButton onClick={() => bindLanHostToContact(h)}>录入通讯录</RaisedButton>
+                      )}
+                      <RaisedButton
+                        variant="primary"
+                        onClick={() => jumpToChatWithHost(h.ip, h.hostname)}
+                        style={{ padding: '5px 10px', fontSize: 12 }}
+                      >
+                        <MessageSquare size={13} aria-hidden="true" />
+                        <span>发消息/传文件</span>
+                      </RaisedButton>
+                    </div>
                   </div>
                 );
               })
             )}
           </div>
         </SoftCard>
+      )}
+
+      {tab === 'tools' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Local NIC Inspector */}
+          <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Network size={16} style={{ color: 'var(--color-blurple-text)' }} aria-hidden="true" />
+                <span>本机网卡 IP / 子网 / MAC 一览（IPOP 网卡视角）</span>
+              </h2>
+              <RaisedButton onClick={() => void detectLocalNics()}>
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>重新检测网卡</span>
+              </RaisedButton>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {localNics.length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>未检测到活跃 IPv4 网卡。</div>
+              ) : (
+                localNics.map((nic) => (
+                  <div key={`${nic.name}-${nic.ip}`} className="lan-host-row">
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', flex: 1, minWidth: 240 }}>
+                      <strong style={{ fontSize: 13 }}>{nic.name}</strong>
+                      <span className="font-mono-tech" style={{ fontSize: 12, color: 'var(--color-blurple-text)' }}>
+                        IP: {nic.ip}
+                      </span>
+                      <span className="font-mono-tech" style={{ fontSize: 12 }}>掩码: {nic.mask}</span>
+                      <span className="font-mono-tech" style={{ fontSize: 12 }}>MAC: {nic.mac || '—'}</span>
+                      <span className="font-mono-tech" style={{ fontSize: 12 }}>网关: {nic.gateway || '—'}</span>
+                    </div>
+                    <RaisedButton
+                      onClick={() => {
+                        setCidr(nic.cidr);
+                        setTab('lan');
+                      }}
+                      style={{ padding: '5px 10px', fontSize: 12 }}
+                    >
+                      去扫描 {nic.cidr}
+                    </RaisedButton>
+                  </div>
+                ))
+              )}
+            </div>
+          </SoftCard>
+
+          {/* Single-Host Ping & TCP Port Probe */}
+          <SoftCard style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Activity size={16} style={{ color: 'var(--color-mint-text)' }} aria-hidden="true" />
+              <span>单目标 Ping & TCP 端口连通性快测（开发板 / 示波器 / 同事主机）</span>
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsedPorts = diagPortsRaw
+                  .split(/[,，\s]+/)
+                  .map((p) => Number(p.trim()))
+                  .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+                void diagnoseLanHost(diagIp, parsedPorts);
+              }}
+              className="responsive-form-grid"
+            >
+              <RecessedInput
+                aria-label="目标主机IP"
+                data-testid="ipop-diag-ip-input"
+                className="font-mono-tech"
+                value={diagIp}
+                onChange={(e) => setDiagIp(e.target.value)}
+                placeholder="目标 IP，如 129.168.10.24"
+              />
+              <RecessedInput
+                aria-label="探测TCP端口列表"
+                data-testid="ipop-diag-ports-input"
+                className="font-mono-tech"
+                value={diagPortsRaw}
+                onChange={(e) => setDiagPortsRaw(e.target.value)}
+                placeholder="端口逗号分隔，如 22,80,5025,37310"
+              />
+              <RaisedButton
+                type="submit"
+                variant="primary"
+                disabled={hostDiagLoading}
+                data-testid="ipop-diag-run-btn"
+              >
+                <Activity size={14} aria-hidden="true" />
+                <span>{hostDiagLoading ? '探测中...' : '开始连通性快测'}</span>
+              </RaisedButton>
+            </form>
+
+            {hostDiagResult && (
+              <div
+                data-testid="ipop-diag-result"
+                className="notion-callout"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  borderLeft: `3px solid ${hostDiagResult.reachable ? 'var(--color-mint)' : 'var(--color-coral)'}`,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <strong className="font-mono-tech">{hostDiagResult.ip}</strong>
+                  <span
+                    className="neu-pill"
+                    style={{
+                      color: hostDiagResult.reachable ? 'var(--color-mint-text)' : 'var(--color-coral-text)',
+                    }}
+                  >
+                    {hostDiagResult.reachable ? '在线可达' : '不可达'}
+                  </span>
+                  {hostDiagResult.vendor && <span className="neu-pill">{hostDiagResult.vendor}</span>}
+                </div>
+                <div className="font-mono-tech" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {hostDiagResult.rawSummary}
+                </div>
+              </div>
+            )}
+          </SoftCard>
+        </div>
       )}
     </div>
   );

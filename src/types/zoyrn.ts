@@ -194,6 +194,50 @@ export interface LanHostDTO {
   rttMs?: number;
 }
 
+export interface LocalNicDTO {
+  name: string;
+  ip: string;
+  mask: string;
+  cidr: string;
+  mac?: string;
+  gateway?: string;
+}
+
+export interface HostDiagDTO {
+  ip: string;
+  reachable: boolean;
+  pingMs?: number;
+  openPorts: number[];
+  mac?: string;
+  vendor?: string;
+  rawSummary: string;
+}
+
+export interface LanMessageDTO {
+  id: string;
+  direction: 'incoming' | 'outgoing';
+  peerIp: string;
+  peerName: string;
+  kind: 'text' | 'file';
+  body: string;
+  fileName?: string;
+  fileSize?: number;
+  filePath?: string;
+  sha256?: string;
+  sha256Verified: boolean;
+  protocol: 'zoyrn_tcp' | 'ipmsg_udp';
+  sentAt: string;
+  placedTarget?: string;
+}
+
+export interface LanMessengerStatusDTO {
+  listening: boolean;
+  port: number;
+  localName: string;
+  inboxDir: string;
+  messageCount: number;
+}
+
 export interface McpAuditDTO {
   id: string;
   actor: 'mcp' | 'agent';
